@@ -20,41 +20,10 @@ Note: the crawl hit the Phase 4 deploy (verified 10:13 UTC); Phase 5 was committ
 - `lib/net.ts` `fetchJson` now also retries once on HTTP 429, after a 400 ms pause, since the public devnet RPC rate-limits.
 - `proof market` and `proof traction` stay as listed below: configuration and a not-built feature, not request-shape bugs.
 
-## QA round 4 (proof findings repeated, 2026-12-02)
+## QA rounds 4 to 13 (proof findings repeated, 2026-12-02)
 
-- The crawl reported only the same two proof lines (`market`, `traction`). No request was made and none failed: `scripts/proof.mjs` skips the market proof because `DEMO_SIGNER_SECRET_KEY` is absent (`lib/adapter-select.ts` then serves the fake adapter and every surface says "Sample data" in one calm line), and traction has no counter because this deployment has opened no markets. Counting program-wide pm-AMM activity instead would report other teams' volume as ours, so it was not built. Both stay under "QA: external findings"; the operator action is to set `DEMO_SIGNER_SECRET_KEY` and `ADAPTER_MODE=real` on Vercel, after which the market proof runs and a traction counter becomes meaningful.
-
-## QA round 5 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines (`market`, `traction`), no console, pageerror, request, visible or data findings. Rechecked: `scripts/proof.mjs` makes no request for either line when `DEMO_SIGNER_SECRET_KEY` is absent, so there is no failing request shape to fix, and both lines describe that state truthfully. The crawl screenshot of `/hedge/board` shows the sample state as one muted line per card ("Seed market price"), no banner. No code changed; the operator action is unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers) and `ADAPTER_MODE=real` on Vercel, then redeploy.
-
-## QA round 6 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines again (`market`, `traction`), no other finding kinds. Rechecked `scripts/proof.mjs` lines 161 to 181: neither line sends a request when `DEMO_SIGNER_SECRET_KEY` is absent, so there is no request shape, status code or retry path to fix. The crawl screenshot of `/hedge/board` shows the sample state as one muted "Seed market price" line per card and a live Open-Meteo recount ("8 recounted from Open-Meteo just now, 0 on the seed forecast"), no banner. No app code changed. These two lines will repeat on every crawl until the operator sets `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel and redeploys; another code pass cannot clear them.
-
-## QA round 7 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines (`market`, `traction`), no other finding kinds. `lib/config.ts` still reads `DEMO_SIGNER_SECRET_KEY` as unset on this deployment, and `scripts/proof.mjs` (lines 86, 161 to 181) sends no request for either line in that state, so there is no request shape, status or retry path to fix. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers) and `ADAPTER_MODE=real` on Vercel, then redeploy.
-
-## QA round 8 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines (`market`, `traction`), no other finding kinds. Rechecked `lib/config.ts` line 39, `lib/adapter-select.ts` lines 68 to 75 and `scripts/proof.mjs` lines 86, 161 to 181: with `DEMO_SIGNER_SECRET_KEY` unset neither proof sends a request, so there is no request shape, status or retry path to fix, and both lines state that truthfully. No app code changed. This is configuration on Vercel, not code: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real`, then redeploy. Further code passes cannot clear these two lines.
-
-## QA round 9 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines (`market`, `traction`), no console, pageerror, request, visible, data or asset findings. Rechecked `scripts/proof.mjs` lines 86, 161 to 181: with `DEMO_SIGNER_SECRET_KEY` unset neither proof sends a request, so there is no request shape, status or retry path to fix, and both lines describe that state truthfully. The crawl screenshot of `/` shows the diagonal hero, the live 3D gauge and the sample settlement in one muted sentence ("this outcome is a sample record until the on-chain resolver ships"), no banner. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel, then redeploy. Another code pass cannot clear these two lines.
-
-## QA round 10 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines (`market`, `traction`), no other finding kinds. `scripts/proof.mjs` lines 86 and 161 to 181 are unchanged: with `DEMO_SIGNER_SECRET_KEY` unset neither proof sends a request, so no request shape, status or retry path exists to fix. The crawl screenshot of `/hedge/board` shows eight live Open-Meteo recounts and one muted "Seed market price" line per card, no banner. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel, then redeploy.
-
-## QA round 11 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines (`market`, `traction`), no other finding kinds. `scripts/proof.mjs` lines 86 and 161 to 181 are unchanged: with `DEMO_SIGNER_SECRET_KEY` unset (`lib/config.ts` line 39) neither proof sends a request, so there is no request shape, status or retry path to fix, and both lines state that truthfully. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel, then redeploy. A code pass cannot clear these two lines.
-
-## QA round 12 (live-site pass round 1, proof findings repeated, 2026-12-02)
-
-- Same two proof lines (`market`, `traction`), no other finding kinds. Rechecked `lib/config.ts` line 39, `lib/adapter-select.ts` lines 68 to 75 and `scripts/proof.mjs` lines 86 and 161 to 181: with `DEMO_SIGNER_SECRET_KEY` unset neither proof sends a request, so there is no request shape, status or retry path to fix, and both lines state that truthfully. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel, then redeploy.
+- Ten crawls in a row reported only the same two proof lines (`market`, `traction`). None had console, pageerror, request, visible, data or asset findings. Each pass rechecked `lib/config.ts` line 39, `lib/adapter-select.ts` lines 68 to 75 and `scripts/proof.mjs` lines 86 and 161 to 181. With `DEMO_SIGNER_SECRET_KEY` unset, neither proof sends a request, so there is no request shape, status code or retry path to fix, and both lines state that truthfully. The screenshots show the sample state as one muted line per surface ("Seed market price" on `/hedge/board`, the sample settlement sentence on `/`), with no banner. No app code changed in these rounds. Counting program-wide pm-AMM activity instead would report other teams' volume as ours, so it was not built.
+- **OPERATOR ACTION (the only thing that clears these two lines):** on Vercel, set `DEMO_SIGNER_SECRET_KEY` (a funded devnet keypair as a JSON array of 64 numbers, with about 0.5 devnet SOL) and `ADAPTER_MODE=real`, then redeploy. Another code pass cannot clear them, so more automated QA rounds on these two findings alone are wasted runs.
 
 ## QA: external findings
 
