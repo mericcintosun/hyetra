@@ -1,18 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
+import { EmptyState, ErrorState } from "@/components/state-blocks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ApiCallError, postJson } from "@/lib/api";
+import { WalletStatus } from "@/components/wallet-status";
+import { ApiCallError, attemptKey, clearAttemptKey, postJson } from "@/lib/api";
 import type { ErrorCode } from "@/lib/errors";
 import { DEFAULT_L0, FLOW_STEPS, flowQuery, type FlowState, type StepSlug } from "@/lib/flow";
 import { seedPrice } from "@/lib/market-math";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
 import type { AdapterResult, OpenMarketRequest, OpenMarketResult, VenueShortcut } from "@/lib/types";
+import { phaseForError, type TxPhase } from "@/lib/wallet-state";
 import { fetchEnsembleDay, gridCellKm, membersAbove, searchPlaces, type EnsembleDay, type Place } from "@/lib/weather";
 import { cn } from "@/lib/utils";
 
@@ -41,25 +43,42 @@ function errorLine(code: ErrorCode, hint: string): string {
   }
 }
 
-type Ensemble = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; day: EnsembleDay };
+type Ensemble =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "empty"; message: string }
+  | { status: "ready"; day: EnsembleDay };
 
-function useEnsemble(lat: number | null, lon: number | null, date: string): Ensemble {
+/** "No runs for this day" is an empty answer, not a failure: the date sits outside the window or the model has no members. */
+const EMPTY_ENSEMBLE = /outside|no precipitation members|no hourly data/i;
+
+/**
+ * The one fetching effect of the date, threshold and cover steps. Not chained to any
+ * other fetch. fetchEnsembleDay caches by cell and date in lib/weather.ts, so the
+ * threshold and cover steps reuse the response the date step already fetched.
+ */
+function useEnsemble(lat: number | null, lon: number | null, date: string, enabled: boolean): Ensemble & { retry: () => void } {
   const [state, setState] = useState<Ensemble>({ status: "idle" });
+  const [nonce, setNonce] = useState(0);
   useEffect(() => {
-    if (lat === null || lon === null || !date) {
+    if (!enabled || lat === null || lon === null || !date) {
       setState({ status: "idle" });
       return;
     }
     const ctrl = new AbortController();
     setState({ status: "loading" });
     fetchEnsembleDay(lat, lon, date, ctrl.signal)
-      .then((day) => setState({ status: "ready", day }))
+      .then((day) => setState(day.totals.length === 0 ? { status: "empty", message: "The ensemble returned no runs for that day." } : { status: "ready", day }))
       .catch((e: unknown) => {
-        if (!ctrl.signal.aborted) setState({ status: "error", message: e instanceof Error ? e.message : "Ensemble request failed" });
+        if (ctrl.signal.aborted) return;
+        const message = e instanceof Error ? e.message : "Ensemble request failed";
+        setState(EMPTY_ENSEMBLE.test(message) ? { status: "empty", message } : { status: "error", message });
       });
     return () => ctrl.abort();
-  }, [lat, lon, date]);
-  return state;
+  }, [lat, lon, date, enabled, nonce]);
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  return { ...state, retry };
 }
 
 function FlowProgress({ current, query }: { current: StepSlug; query: string }) {
@@ -101,6 +120,8 @@ function MemberBars({ totals, threshold }: { totals: number[]; threshold: number
   );
 }
 
+type SearchState = "idle" | "loading" | "error" | "empty";
+
 export function HedgeFlow({
   step,
   initial,
@@ -116,21 +137,28 @@ export function HedgeFlow({
   const [s, setS] = useState<FlowState>(initial);
   const [query, setQuery] = useState(initial.venue);
   const [places, setPlaces] = useState<Place[]>([]);
-  const [searchState, setSearchState] = useState<"idle" | "loading" | "error">("idle");
+  const [searchState, setSearchState] = useState<SearchState>("idle");
+  const [searchNonce, setSearchNonce] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
+  const [txPhase, setTxPhase] = useState<TxPhase>("none");
+  const [tx, setTx] = useState<{ signature: string | null; explorerUrl: string | null }>({ signature: null, explorerUrl: null });
+  // The open of this attempt, kept so a retry after a failed buy does not open a second market.
+  const openedRef = useRef<{ q: string; result: OpenMarketResult } | null>(null);
 
-  const ens = useEnsemble(s.lat, s.lon, s.date);
+  const ens = useEnsemble(s.lat, s.lon, s.date, step !== "venue");
   const idx = FLOW_STEPS.findIndex((x) => x.slug === step);
   const meta = FLOW_STEPS[idx];
   const next = FLOW_STEPS[idx + 1];
   const prev = FLOW_STEPS[idx - 1];
   const q = flowQuery(s);
+  const signerLabel = adapterMode === "real" ? "Devnet demo signer" : "Sample data";
 
-  // Venue search against Open-Meteo geocoding, debounced.
+  // The one fetching effect of the venue step: Open-Meteo geocoding, debounced.
   useEffect(() => {
     if (step !== "venue" || query.trim().length < 2 || query === s.venue) {
       setPlaces([]);
+      setSearchState("idle");
       return;
     }
     const ctrl = new AbortController();
@@ -139,7 +167,7 @@ export function HedgeFlow({
       searchPlaces(query, ctrl.signal)
         .then((r) => {
           setPlaces(r);
-          setSearchState("idle");
+          setSearchState(r.length === 0 ? "empty" : "idle");
         })
         .catch(() => {
           if (!ctrl.signal.aborted) setSearchState("error");
@@ -149,31 +177,60 @@ export function HedgeFlow({
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [query, step, s.venue]);
+  }, [query, step, s.venue, searchNonce]);
 
+  const ensDay = ens.status === "ready" ? ens.day : null;
   const pricing = useMemo(() => {
-    if (ens.status !== "ready") return null;
-    const above = membersAbove(ens.day.totals, s.mm);
-    const p = seedPrice(above, ens.day.totals.length);
+    if (!ensDay) return null;
+    const above = membersAbove(ensDay.totals, s.mm);
+    const p = seedPrice(above, ensDay.totals.length);
     const days = daysUntil(s.date);
     const L = effectiveLiquidity(DEFAULT_L0, days);
     const quote = s.loss > 0 ? costToCover(p, L, s.loss) : null;
-    return { above, total: ens.day.totals.length, p, raw: above / ens.day.totals.length, days, L, quote };
-  }, [ens, s.mm, s.loss, s.date]);
+    return { above, total: ensDay.totals.length, p, raw: above / ensDay.totals.length, days, L, quote };
+  }, [ensDay, s.mm, s.loss, s.date]);
 
   const canContinue =
     step === "venue" ? s.lat !== null && s.lon !== null : step === "date" ? Boolean(s.date) : step === "threshold" ? s.mm > 0 : Boolean(pricing?.quote);
 
+  // The "Try Göreme" shortcut for an empty place search: the Göreme seed venue, or the first one.
+  const tryVenue = venueShortcuts.find((v) => v.label.startsWith("Göreme")) ?? venueShortcuts[0] ?? null;
+  const tryHref = tryVenue ? `/hedge/venue?${flowQuery({ ...s, venue: `${tryVenue.venue}, ${tryVenue.label}`, lat: tryVenue.lat, lon: tryVenue.lon })}` : "/hedge/venue";
+
   async function openAndHedge() {
-    if (!pricing?.quote || s.lat === null || s.lon === null) return;
+    if (busy !== null || !pricing?.quote || s.lat === null || s.lon === null) return;
     const quote = pricing.quote;
+    const attempt = q;
     setActionError("");
+    setTx({ signature: null, explorerUrl: null });
+    setTxPhase("pending");
     try {
-      setBusy("Opening the market at the forecast price");
-      const body: OpenMarketRequest = { placeName: s.venue, lat: s.lat, lon: s.lon, date: s.date, thresholdMm: s.mm, lossUsdc: s.loss };
-      const opened = (await postJson<OpenMarketResult>("/api/markets/open", body)).data;
+      let opened = openedRef.current?.q === attempt ? openedRef.current.result : null;
+      if (!opened) {
+        setBusy("Opening the market at the forecast price");
+        const body: OpenMarketRequest & { idempotencyKey: string } = {
+          placeName: s.venue,
+          lat: s.lat,
+          lon: s.lon,
+          date: s.date,
+          thresholdMm: s.mm,
+          lossUsdc: s.loss,
+          idempotencyKey: attemptKey("open", attempt),
+        };
+        opened = (await postJson<OpenMarketResult>("/api/markets/open", body)).data;
+        openedRef.current = { q: attempt, result: opened };
+      }
       setBusy("Buying YES cover");
-      const bought = (await postJson<AdapterResult>(`/api/markets/${encodeURIComponent(opened.marketAddress ?? "draft")}/buy`, { usdcIn: quote.usdcIn })).data;
+      const bought = (
+        await postJson<AdapterResult>(`/api/markets/${encodeURIComponent(opened.marketAddress ?? "draft")}/buy`, {
+          usdcIn: quote.usdcIn,
+          idempotencyKey: attemptKey("buy", attempt),
+        })
+      ).data;
+      clearAttemptKey("open", attempt);
+      clearAttemptKey("buy", attempt);
+      setTx({ signature: bought.signature ?? opened.signature, explorerUrl: bought.explorerUrl ?? opened.explorerUrl });
+      setTxPhase("confirmed");
       // The server count sets the price that was opened; the result page shows that one.
       const extra = new URLSearchParams({
         p: opened.seed.seedPrice.toFixed(4),
@@ -187,9 +244,10 @@ export function HedgeFlow({
       if (opened.signature) extra.set("openSig", opened.signature);
       if (bought.signature) extra.set("buySig", bought.signature);
       if (opened.seedMode) extra.set("seedMode", opened.seedMode);
-      router.push(`/result/draft?${q}&${extra.toString()}`);
+      router.push(`/result/draft?${attempt}&${extra.toString()}`);
     } catch (e) {
       setBusy(null);
+      setTxPhase(phaseForError(e));
       setActionError(e instanceof ApiCallError ? errorLine(e.code, e.hint) : "The market could not be opened. Try again.");
     }
   }
@@ -215,7 +273,22 @@ export function HedgeFlow({
                 <label htmlFor="venue" className="text-sm font-semibold">Venue or town</label>
                 <Input id="venue" value={query} placeholder="Göreme, Nevşehir" autoComplete="off" onChange={(e) => setQuery(e.target.value)} />
                 {searchState === "loading" && <p className="text-sm text-muted-foreground">Searching Open-Meteo places...</p>}
-                {searchState === "error" && <p className="text-sm text-bad">Place search failed. Try a shortcut below or search again.</p>}
+                {searchState === "error" && (
+                  <ErrorState
+                    title="Place search failed"
+                    hint="Open-Meteo geocoding did not answer. Run the same search again, or pick a seed venue below."
+                    onRetry={() => setSearchNonce((n) => n + 1)}
+                    retryLabel="Search again"
+                  />
+                )}
+                {searchState === "empty" && (
+                  <EmptyState
+                    title={`No place called "${query.trim()}"`}
+                    body="Open-Meteo has no town by that name. Check the spelling, try the nearest town, or start from the Göreme wedding terrace."
+                    href={tryHref}
+                    cta={`Try ${tryVenue ? tryVenue.label.split(",")[0] : "Göreme"}`}
+                  />
+                )}
                 {places.length > 0 && (
                   <ul className="space-y-1">
                     {places.map((p) => (
@@ -290,7 +363,15 @@ export function HedgeFlow({
             {step === "cover" && (
               <div className="space-y-5">
                 <label htmlFor="loss" className="text-sm font-semibold">Your loss if it rains (USDC)</label>
-                <Input id="loss" type="number" min={1} step={10} value={s.loss} onChange={(e) => setS({ ...s, loss: Number(e.target.value) || 0 })} />
+                <Input
+                  id="loss"
+                  type="number"
+                  min={1}
+                  step={10}
+                  value={s.loss}
+                  disabled={busy !== null}
+                  onChange={(e) => setS({ ...s, loss: Number(e.target.value) || 0 })}
+                />
                 <p className="text-sm text-muted-foreground">Tent rental, a deposit you lose, a band you still pay. The hedge pays this amount back if YES settles.</p>
               </div>
             )}
@@ -307,17 +388,28 @@ export function HedgeFlow({
                 Continue to {next.label.toLowerCase()}
               </Button>
             ) : (
-              <Button size="lg" disabled={!canContinue || busy !== null} onClick={openAndHedge}>
-                {busy ?? "Open market and buy cover"}
+              <Button size="lg" disabled={!canContinue || busy !== null} aria-busy={busy !== null} onClick={openAndHedge}>
+                {busy ?? (txPhase === "failed" || txPhase === "rejected" ? "Retry: open market and buy cover" : "Open market and buy cover")}
               </Button>
             )}
           </div>
           {!next && (
-            <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
-              {adapterMode === "real"
-                ? "Devnet demo signer: one click opens a pm-AMM market on Solana devnet at the forecast price and buys YES. No wallet is asked; the server signs with a funded devnet key. Resolve and claim stay simulated."
-                : "Sample data: the market open and the buy run through the fake adapter because no funded devnet demo signer is configured. No transaction is sent."}
-            </p>
+            <>
+              <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
+                {adapterMode === "real"
+                  ? "Devnet demo signer: one click opens a pm-AMM market on Solana devnet at the forecast price and buys YES. No wallet is asked; the server signs with a funded devnet key. Settlement stays on seed data."
+                  : "Sample data: the market open and the buy run through the fake adapter because no funded devnet demo signer is configured. No transaction is sent."}
+              </p>
+              <WalletStatus
+                className="mt-6 max-w-[60ch]"
+                txPhase={txPhase}
+                signerLabel={signerLabel}
+                signature={tx.signature}
+                explorerUrl={tx.explorerUrl}
+                errorHint={actionError}
+                onRetry={busy === null ? openAndHedge : undefined}
+              />
+            </>
           )}
           {actionError && (
             <p role="alert" className="mt-4 text-sm text-bad">
@@ -345,12 +437,27 @@ export function HedgeFlow({
 
               {s.date && <p>Event day: <strong>{s.date}</strong>{pricing ? `, ${pricing.days.toFixed(1)} days to close` : ""}.</p>}
 
+              {step === "venue" && s.date && cell && <p className="text-muted-foreground">The 51 ensemble runs load on the next step.</p>}
               {ens.status === "loading" && <p className="text-muted-foreground">Fetching 51 ECMWF ensemble runs from Open-Meteo...</p>}
               {ens.status === "error" && (
-                <div className="bg-background p-4">
-                  <Badge variant="warn">No forecast</Badge>
-                  <p className="mt-2">{ens.message}. Pick a date inside the next 15 days.</p>
-                </div>
+                <ErrorState
+                  className="bg-background"
+                  title="The forecast did not load"
+                  hint={`${ens.message}. Open-Meteo may be slow; the same request runs again on retry.`}
+                  onRetry={ens.retry}
+                  retryLabel="Fetch the runs again"
+                />
+              )}
+              {ens.status === "empty" && (
+                <EmptyState
+                  className="bg-background"
+                  title="No forecast runs for this day"
+                  body={`${ens.message}. The ensemble covers the next 15 days. Pick a closer date, or check the venue.`}
+                  href={`/hedge/venue?${q}`}
+                  cta="Back to the venue"
+                  onRetry={ens.retry}
+                  retryLabel="Fetch once more"
+                />
               )}
               {ens.status === "ready" && pricing && (
                 <div>

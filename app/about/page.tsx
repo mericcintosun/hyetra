@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/state-blocks";
 import { getChainPulse, type ChainPulse } from "@/lib/solana";
 
 export const metadata: Metadata = { title: "Method: how Hyetra prices and settles rain" };
@@ -81,11 +82,11 @@ export default async function AboutPage() {
         </div>
       </section>
 
+      {pulse ? (
       <section className="mt-20 bg-primary p-8 text-primary-foreground sm:p-12">
         <h2 className="text-2xl sm:text-3xl">Devnet, read just now</h2>
         <p className="mt-4 max-w-[68ch] leading-relaxed">
-          {pulse
-            ? `Through ${pulse.rpc} the cluster is at slot ${pulse.slot.toLocaleString("en-US")}. ${
+          {`Through ${pulse.rpc} the cluster is at slot ${pulse.slot.toLocaleString("en-US")}. ${
                 pulse.pmAmmProgram
                   ? `The pm-AMM program ${pulse.pmAmmProgram.id} ${pulse.pmAmmProgram.executable ? "is deployed and executable" : "was not found as an executable account"}.`
                   : "Set NEXT_PUBLIC_PMAMM_PROGRAM_ID to check the pm-AMM program as well."
@@ -93,13 +94,21 @@ export default async function AboutPage() {
                 pulse.registry
                   ? `The Hyetra settlement registry ${pulse.registry.id} ${pulse.registry.executable ? "is deployed" : "was not found"}.`
                   : "The Hyetra settlement registry has not been deployed yet."
-              }`
-            : "The devnet read failed this time. The page retries every minute."}
+              }`}
         </p>
         <Button asChild variant="secondary" className="mt-8">
           <Link href="/hedge/venue">Price a hedge for your venue</Link>
         </Button>
       </section>
+      ) : (
+        <EmptyState
+          className="mt-20"
+          title="No devnet reading this minute."
+          body="The live devnet read came back empty this time; the page tries again every minute. The forecast and the hedge flow do not depend on it."
+          href="/hedge/venue"
+          cta="Price a hedge for your venue"
+        />
+      )}
     </div>
   );
 }

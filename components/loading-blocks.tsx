@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-/** Flat SURFACE placeholder block. Sharp corners, token colors only. */
+/** Flat SURFACE placeholder block. Sharp corners, token colors only, no animation. */
 export function Block({ className }: { className?: string }) {
   return <div aria-hidden className={cn("rounded-none bg-surface", className)} />;
 }
@@ -12,5 +12,74 @@ export function LoadingFrame({ label, children }: { label: string; children: Rea
       <span className="sr-only">{label}</span>
       <div className="hyetra-enter">{children}</div>
     </div>
+  );
+}
+
+/** `/` while the market list loads. */
+export function HomeSkeleton() {
+  return (
+    <LoadingFrame label="Loading the open rain markets">
+      <Block className="h-14 w-full max-w-2xl" />
+      <Block className="mt-6 h-6 w-full max-w-xl" />
+      <div className="mt-12 flex flex-col gap-6 lg:flex-row">
+        <Block className="h-72 lg:w-1/2" />
+        <div className="h-72 bg-primary lg:w-1/2" aria-hidden />
+      </div>
+    </LoadingFrame>
+  );
+}
+
+/** `/hedge/[step]` while a step loads. */
+export function HedgeSkeleton() {
+  return (
+    <LoadingFrame label="Loading this step of the hedge">
+      <div className="flex flex-wrap gap-1">
+        <Block className="h-9 w-20" />
+        <Block className="h-9 w-20" />
+        <Block className="h-9 w-24" />
+        <Block className="h-9 w-20" />
+      </div>
+      <div className="mt-14 flex flex-col gap-14 lg:flex-row">
+        <div className="lg:w-[52%]">
+          <Block className="h-4 w-28" />
+          <Block className="mt-4 h-14 w-full max-w-lg" />
+          <Block className="mt-10 h-14 w-full" />
+        </div>
+        <Block className="h-80 lg:w-[48%]" />
+      </div>
+    </LoadingFrame>
+  );
+}
+
+/** `/result/[id]` while the market, the observation and the balance load. */
+export function ResultSkeleton() {
+  return (
+    <LoadingFrame label="Loading the market and its settlement proof">
+      <Block className="h-14 w-full max-w-2xl" />
+      <Block className="mt-6 h-7 w-28" />
+      <Block className="mt-6 h-20 w-full max-w-3xl" />
+      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Block className="h-24" />
+        <Block className="h-24" />
+        <Block className="h-24" />
+        <Block className="h-24" />
+      </div>
+    </LoadingFrame>
+  );
+}
+
+/** `/about` while the devnet read runs. */
+export function AboutSkeleton() {
+  return (
+    <LoadingFrame label="Loading the method page and a devnet read">
+      <Block className="h-14 w-full max-w-2xl" />
+      <Block className="mt-6 h-16 w-full max-w-3xl" />
+      <div className="mt-14 grid gap-6 md:grid-cols-2">
+        <Block className="h-48" />
+        <Block className="h-48" />
+        <Block className="h-48" />
+        <Block className="h-48" />
+      </div>
+    </LoadingFrame>
   );
 }

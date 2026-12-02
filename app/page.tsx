@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RainGaugeStage } from "@/components/rain-gauge-stage";
 import { SceneSlot } from "@/components/scene-slot";
+import { EmptyState } from "@/components/state-blocks";
 import { getAdapter } from "@/lib/adapter";
 import { GAP_ALERT, modelGap } from "@/lib/data";
 import { FLOW_STEPS } from "@/lib/flow";
@@ -94,12 +95,13 @@ export default async function Home() {
       <section id="markets" className="mx-auto mt-28 max-w-7xl scroll-mt-24 px-5 sm:px-8">
         <h2 className="text-3xl leading-tight sm:text-5xl">Open markets</h2>
         {openMarkets.length === 0 ? (
-          <div className="mt-10 bg-surface p-8">
-            <p className="max-w-[60ch] text-lg">No venue has an open market right now. Price a hedge for yours and it becomes the first one on this list.</p>
-            <Button asChild className="mt-6">
-              <Link href="/hedge/venue">Price a hedge</Link>
-            </Button>
-          </div>
+          <EmptyState
+            className="mt-10"
+            title="No open markets right now."
+            body="No venue has an open market at the moment. Price a hedge for yours and it becomes the first one on this list."
+            href="/hedge/venue"
+            cta="Price a hedge"
+          />
         ) : (
         <>
         <p className="mt-5 max-w-[68ch] text-muted-foreground">
