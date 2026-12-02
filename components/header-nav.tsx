@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -55,9 +56,9 @@ export function HeaderNav({ lastSettledId }: { lastSettledId: string | null }) {
         })}
       </nav>
 
-      <button
+      <Button
         type="button"
-        className="flex min-h-11 items-center gap-2 px-3 text-sm font-semibold hover:bg-foreground hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+        variant="ghost" className="gap-2 md:hidden"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
@@ -67,7 +68,7 @@ export function HeaderNav({ lastSettledId }: { lastSettledId: string | null }) {
           <span className="block h-0.5 w-full bg-current" />
           <span className="block h-0.5 w-full bg-current" />
         </span>
-      </button>
+      </Button>
 
       <nav
         id={panelId}

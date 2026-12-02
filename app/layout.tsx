@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { Manrope, Unbounded } from "next/font/google";
 import Link from "next/link";
+import { RouteWipe } from "@/components/route-wipe";
 import { SiteHeader } from "@/components/site-header";
 import { HyetraWalletProvider } from "@/components/wallet-provider";
 import { getAdapter } from "@/lib/adapter";
-import { PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, SOURCE_URL } from "@/lib/config";
-import { explorerUrl } from "@/lib/solana";
+import { SOURCE_URL } from "@/lib/config";
 import { PUBLIC_DEVNET_ENDPOINT } from "@/lib/wallet-state";
 import "./globals.css";
+
+const HACKATHON_URL = "https://hackathons.solana.com/hackathons/perps-and-prediction-markets";
 
 const unbounded = Unbounded({ subsets: ["latin"], display: "swap", variable: "--font-unbounded" });
 const manrope = Manrope({ subsets: ["latin", "latin-ext"], display: "swap", variable: "--font-manrope" });
@@ -52,45 +54,37 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="min-h-screen antialiased">
         <SiteHeader lastSettledId={lastSettledId} />
         <HyetraWalletProvider endpoint={PUBLIC_DEVNET_ENDPOINT}>
-          <main>{children}</main>
+          <main>
+            <RouteWipe>{children}</RouteWipe>
+          </main>
         </HyetraWalletProvider>
         <footer className="mt-32 border-t border-border">
-          <div className="mx-auto flex max-w-7xl flex-col gap-10 px-5 py-10 text-sm text-muted-foreground sm:px-8 lg:flex-row lg:justify-between">
-            <div className="max-w-[60ch] space-y-3">
-              <p className="text-xs font-bold uppercase tracking-[0.12em] text-foreground">About</p>
-              <p>Hyetra runs on Solana devnet. Forecasts and observations from Open-Meteo. Settlement is seed data in this build. Not insurance.</p>
-              <div className="flex flex-wrap gap-x-6 font-semibold text-foreground">
-                <Link href="/hedge/venue" className="flex min-h-11 items-center hover:underline">Price a hedge</Link>
-                <Link href="/hedge/board" className="flex min-h-11 items-center hover:underline">Market board</Link>
-                <Link href="/about" className="flex min-h-11 items-center hover:underline">Method</Link>
-              </div>
-            </div>
-            <dl className="min-w-0 max-w-full space-y-3 lg:max-w-[34rem]">
-              <dt className="text-xs font-bold uppercase tracking-[0.12em] text-foreground">Security</dt>
-              <dd>Chain: Solana devnet</dd>
-              <dd className="break-all">
-                pm-AMM program:{" "}
-                <a href={explorerUrl(PMAMM_PROGRAM_ID)} target="_blank" rel="noopener noreferrer" title={PMAMM_PROGRAM_ID} className="text-foreground underline decoration-primary decoration-2 underline-offset-4">
-                  {PMAMM_PROGRAM_ID}
-                </a>
-              </dd>
-              <dd className="break-all">
-                Registry program:{" "}
-                {REGISTRY_PROGRAM_ID ? (
-                  <a href={explorerUrl(REGISTRY_PROGRAM_ID)} target="_blank" rel="noopener noreferrer" title={REGISTRY_PROGRAM_ID} className="text-foreground underline decoration-primary decoration-2 underline-offset-4">
-                    {REGISTRY_PROGRAM_ID}
+          <div className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center md:justify-between">
+            <p className="text-sm text-muted-foreground">Hyetra runs on Solana devnet with Open-Meteo forecasts; settlement is seed data in this build, and it is not insurance.</p>
+            <nav aria-label="Footer">
+              <ul className="flex flex-wrap gap-x-6 text-sm font-semibold">
+                <li>
+                  <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center underline decoration-primary decoration-2 underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Source on GitHub
                   </a>
-                ) : (
-                  "not deployed yet"
-                )}
-              </dd>
-              <dd>Wallet: connect only, never asked to sign. Devnet transactions are signed by a server-held demo signer.</dd>
-              <dd>
-                <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-foreground underline decoration-primary decoration-2 underline-offset-4">
-                  Source on GitHub
-                </a>
-              </dd>
-            </dl>
+                </li>
+                <li>
+                  <a href={HACKATHON_URL} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center underline decoration-primary decoration-2 underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Hackathon
+                  </a>
+                </li>
+                <li>
+                  <Link href="/about" className="flex min-h-11 items-center underline decoration-primary decoration-2 underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    About
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/about#security" className="flex min-h-11 items-center underline decoration-primary decoration-2 underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Security
+                  </Link>
+                </li>
+              </ul>
+            </nav>
           </div>
         </footer>
       </body>

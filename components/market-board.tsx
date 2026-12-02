@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SceneSlot } from "@/components/scene-slot";
 import { EmptyState, ErrorState } from "@/components/state-blocks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,24 +31,14 @@ function BoardCard({ r }: { r: BoardRow }) {
         {r.badge ? <Badge variant={r.gap > 0 ? "default" : "ink"}>{r.badge}</Badge> : <Badge variant="secondary">In line</Badge>}
       </div>
 
-      <dl className="mt-6 grid grid-cols-2 gap-4">
-        <div>
-          <dt className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">Market price</dt>
-          <dd className="mt-1 font-display text-3xl">{pct(r.marketPrice)}</dd>
-          <dd className="mt-1 text-xs text-muted-foreground">{r.onDevnet ? "Devnet opening price" : "Seed market price"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">Model now</dt>
-          <dd className="mt-1 font-display text-3xl">{pct(r.modelNow)}</dd>
-          <dd className="mt-1 text-xs text-muted-foreground">
-            {r.forecast === "ensemble" ? `${r.above} of ${r.members} runs, counted just now` : "Seed forecast"}
-          </dd>
-        </div>
-      </dl>
-
-      <p className={cn("mt-4 text-sm", r.badge ? "font-semibold" : "text-muted-foreground")}>
-        Gap {r.gap >= 0 ? "+" : ""}
+      <p className="mt-6 text-base leading-relaxed">
+        <strong className="font-display text-2xl">{pct(r.marketPrice)}</strong> market price against{" "}
+        <strong className="font-display text-2xl">{pct(r.modelNow)}</strong> from the model, a gap of {r.gap >= 0 ? "+" : ""}
         {Math.round(r.gap * 100)} points.
+      </p>
+      <p className={cn("mt-2 text-sm", r.badge ? "font-semibold" : "text-muted-foreground")}>
+        {r.onDevnet ? "Devnet opening price" : "Seed market price"}.{" "}
+        {r.forecast === "ensemble" ? `Model: ${r.above} of ${r.members} runs, counted just now.` : "Model: Seed forecast."}
       </p>
 
       <Button asChild className="mt-6 min-h-11 w-full sm:w-auto sm:self-start">
@@ -77,13 +68,18 @@ export function MarketBoard({ rows, failed, gapPoints }: { rows: BoardRow[] | nu
   }
   if (rows.length === 0) {
     return (
-      <EmptyState
-        className="mt-10"
-        title="No open markets to compare yet."
-        body="This board lists every open market with its price next to a fresh count of the 51 ensemble runs. Price a hedge for a venue and date, and its market shows up here."
-        href="/hedge/venue"
-        cta="Price a hedge"
-      />
+      <div className="mt-10 flex flex-col gap-10 md:flex-row md:items-center">
+        <div className="md:w-1/3">
+          <SceneSlot n={5} alt="An empty market stall under a white tent roof with a dry rain gauge on its counter" width={720} height={720} />
+        </div>
+        <EmptyState
+          className="md:flex-1"
+          title="No open markets to compare yet."
+          body="This board lists every open market with its price next to a fresh count of the 51 ensemble runs. Price a hedge for a venue and date, and its market shows up here."
+          href="/hedge/venue"
+          cta="Price a hedge"
+        />
+      </div>
     );
   }
   const recounted = rows.filter((r) => r.forecast === "ensemble").length;

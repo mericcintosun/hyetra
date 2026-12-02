@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { Entrance } from "@/components/entrance";
 import { FlowProgress, HedgeFlow } from "@/components/hedge-flow";
 import { BoardSkeleton } from "@/components/loading-blocks";
 import { MarketBoard } from "@/components/market-board";
@@ -51,14 +52,18 @@ function BoardPage() {
   return (
     <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8">
       <FlowProgress current={BOARD_SLUG} query="" />
-      <div className="hyetra-enter mt-14 max-w-4xl">
+      <Entrance className="mt-14 max-w-4xl">
         <p className="text-sm font-bold uppercase tracking-[0.12em] text-muted-foreground">Model against market</p>
-        <h1 className="mt-4 text-4xl leading-tight sm:text-6xl">Where the forecast and the price disagree.</h1>
-        <p className="mt-5 max-w-[60ch] text-muted-foreground">
-          Each card puts the market price next to the share of the 51 ECMWF runs above the line, counted again from Open-Meteo. A gap of{" "}
-          {Math.round(GAP_ALERT * 100)} points or more gets a badge: that is the cheap side for a trader who trusts the forecast.
-        </p>
-      </div>
+        <h1 className="mt-4 text-4xl leading-tight sm:text-display">Where the forecast and the price disagree.</h1>
+        <p className="mt-5 text-lg text-muted-foreground">Each card puts the market price next to a fresh count of the 51 ECMWF runs above the line.</p>
+        <details className="hyetra-fold mt-4">
+          <summary>How to read a card</summary>
+          <p className="mt-3 max-w-[60ch] text-muted-foreground">
+            The runs are counted again from Open-Meteo on each load (cached for 10 minutes). A gap of {Math.round(GAP_ALERT * 100)} points or more gets a badge: that is
+            the cheap side for a trader who trusts the forecast. A card whose recount failed keeps the stored value and says "Seed forecast".
+          </p>
+        </details>
+      </Entrance>
       <Suspense fallback={<BoardSkeleton />}>
         <BoardData />
       </Suspense>

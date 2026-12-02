@@ -10,7 +10,7 @@ export function LoadingFrame({ label, children }: { label: string; children: Rea
   return (
     <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8" role="status" aria-live="polite">
       <span className="sr-only">{label}</span>
-      <div className="hyetra-enter">{children}</div>
+      <div>{children}</div>
     </div>
   );
 }
@@ -73,11 +73,14 @@ export function ResultSkeleton() {
       <Block className="h-14 w-full max-w-2xl" />
       <Block className="mt-6 h-7 w-28" />
       <Block className="mt-6 h-20 w-full max-w-3xl" />
-      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Block className="h-24" />
-        <Block className="h-24" />
-        <Block className="h-24" />
-        <Block className="h-24" />
+      <div className="mt-12 flex flex-col gap-10 lg:flex-row">
+        <Block className="aspect-[4/3] lg:w-1/2" />
+        <div className="space-y-4 lg:w-1/2">
+          <Block className="h-6 w-full" />
+          <Block className="h-6 w-5/6" />
+          <Block className="h-6 w-4/6" />
+          <Block className="h-6 w-5/6" />
+        </div>
       </div>
     </LoadingFrame>
   );

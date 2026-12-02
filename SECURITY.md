@@ -6,7 +6,7 @@ Hyetra is a hackathon build that runs on Solana devnet only. This page says what
 
 - Chain: Solana devnet.
 - pm-AMM program (by PREDICT): `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` (the kit id, `KIT_PMAMM_PROGRAM_ID` in `lib/config.ts`; `NEXT_PUBLIC_PMAMM_PROGRAM_ID` can override it).
-- Hyetra settlement registry (`contracts/`): not deployed yet. Its id will be whatever `anchor keys sync` generates; the app reads it from `NEXT_PUBLIC_PROGRAM_ID` and shows it in the footer of every page. Update this line after the deploy.
+- Hyetra settlement registry (`contracts/`): not deployed yet. Its id will be whatever `anchor keys sync` generates; the app reads it from `NEXT_PUBLIC_PROGRAM_ID` and shows it on `/about#security`, linked from the footer of every page. Update this line after the deploy.
 - mUSDC test mint used by the pm-AMM devnet deployment: `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`.
 
 ## 2. Wallet permissions
