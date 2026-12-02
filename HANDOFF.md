@@ -32,6 +32,10 @@ Note: the crawl hit the Phase 4 deploy (verified 10:13 UTC); Phase 5 was committ
 
 - Same two proof lines again (`market`, `traction`), no other finding kinds. Rechecked `scripts/proof.mjs` lines 161 to 181: neither line sends a request when `DEMO_SIGNER_SECRET_KEY` is absent, so there is no request shape, status code or retry path to fix. The crawl screenshot of `/hedge/board` shows the sample state as one muted "Seed market price" line per card and a live Open-Meteo recount ("8 recounted from Open-Meteo just now, 0 on the seed forecast"), no banner. No app code changed. These two lines will repeat on every crawl until the operator sets `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel and redeploys; another code pass cannot clear them.
 
+## QA round 7 (live-site pass round 1, proof findings repeated, 2026-12-02)
+
+- Same two proof lines (`market`, `traction`), no other finding kinds. `lib/config.ts` still reads `DEMO_SIGNER_SECRET_KEY` as unset on this deployment, and `scripts/proof.mjs` (lines 86, 161 to 181) sends no request for either line in that state, so there is no request shape, status or retry path to fix. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers) and `ADAPTER_MODE=real` on Vercel, then redeploy.
+
 ## QA: external findings
 
 - `proof market: Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured.` Configuration, not code: the deployment has no funded devnet demo signer, so the app runs the fake adapter and labels results "Sample data". Fix: set `DEMO_SIGNER_SECRET_KEY` (JSON array of 64 numbers, funded with about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel.
