@@ -23,6 +23,40 @@ function isApiError(v: unknown): v is ApiError {
   return typeof v === "object" && v !== null && isErrorCode((v as { error?: unknown }).error) && typeof (v as { hint?: unknown }).hint === "string";
 }
 
+const KEY_PREFIX = "hyetra:idem";
+
+function newKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // Non secure contexts have no randomUUID; this still fits IdempotencyKeySchema.
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/**
+ * The idempotency key for one attempt (`scope` plus the flow query or market id).
+ * Generated once with crypto.randomUUID() and kept in sessionStorage, so a retry of
+ * the same attempt sends the same key. Cleared by clearAttemptKey on success.
+ */
+export function attemptKey(scope: string, attempt: string): string {
+  const name = `${KEY_PREFIX}:${scope}:${attempt}`;
+  try {
+    const have = window.sessionStorage.getItem(name);
+    if (have) return have;
+    const key = newKey();
+    window.sessionStorage.setItem(name, key);
+    return key;
+  } catch {
+    return newKey();
+  }
+}
+
+export function clearAttemptKey(scope: string, attempt: string): void {
+  try {
+    window.sessionStorage.removeItem(`${KEY_PREFIX}:${scope}:${attempt}`);
+  } catch {
+    // Storage blocked: nothing was stored, nothing to clear.
+  }
+}
+
 /** Client side POST to an app/api route. Returns the success envelope or throws ApiCallError. */
 export async function postJson<T>(url: string, body: unknown): Promise<ApiSuccess<T>> {
   let res: Response;

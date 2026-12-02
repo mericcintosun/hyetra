@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { fail, statusFor, toApiError, CoreError, ERROR_CODES } from "@/lib/errors";
 import { ensembleShare, SEED_PRICE_MAX, SEED_PRICE_MIN, seedPrice, toRawUsdc } from "@/lib/market-math";
 import { costToCover, costToMovePrice, normCdf, normInv, poolAtPrice, quoteBuyYes } from "@/lib/pmamm";
-import { BuySchema, MarketIdSchema, OpenMarketSchema } from "@/lib/schemas";
+import { withIdempotency } from "@/lib/idempotency";
+import { BuySchema, ClaimSchema, MarketIdSchema, OpenMarketSchema } from "@/lib/schemas";
+import { classifyTxError, deriveWalletState, networkOk, WALLET_STATES } from "@/lib/wallet-state";
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not within ${eps} of ${b}`);
 
@@ -99,7 +101,8 @@ test("pmamm: costToMovePrice pulls a 50% pool to the forecast on the right side"
 
 /* Schemas --------------------------------------------------------------------- */
 
-const goodOpen = { lat: 38.64, lon: 34.83, date: "2026-12-13", thresholdMm: 5, lossUsdc: 400, placeName: "Göreme, Nevşehir, Türkiye" };
+const KEY = "3f1c2b7e-9a4d-4c1e-8b2a-5d6e7f809a1b";
+const goodOpen = { lat: 38.64, lon: 34.83, date: "2026-12-13", thresholdMm: 5, lossUsdc: 400, placeName: "Göreme, Nevşehir, Türkiye", idempotencyKey: KEY };
 
 test("schema: OpenMarketSchema accepts the Göreme demo body", () => {
   assert.equal(OpenMarketSchema.safeParse(goodOpen).success, true);
@@ -114,17 +117,62 @@ test("schema: OpenMarketSchema rejects bad fields", () => {
     { ...goodOpen, thresholdMm: 0 },
     { ...goodOpen, lossUsdc: -1 },
     { ...goodOpen, placeName: "   " },
+    { ...goodOpen, idempotencyKey: undefined },
+    { ...goodOpen, idempotencyKey: "short" },
+    { ...goodOpen, idempotencyKey: "has spaces in it" },
     {},
   ]) {
     assert.equal(OpenMarketSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
 });
 
-test("schema: BuySchema needs a positive, capped usdcIn", () => {
-  assert.equal(BuySchema.safeParse({ usdcIn: 152.4 }).success, true);
-  assert.equal(BuySchema.safeParse({ usdcIn: 0 }).success, false);
-  assert.equal(BuySchema.safeParse({ usdcIn: 1_000_000 }).success, false);
+test("schema: BuySchema needs a positive, capped usdcIn and a key", () => {
+  assert.equal(BuySchema.safeParse({ usdcIn: 152.4, idempotencyKey: KEY }).success, true);
+  assert.equal(BuySchema.safeParse({ usdcIn: 152.4 }).success, false);
+  assert.equal(BuySchema.safeParse({ usdcIn: 0, idempotencyKey: KEY }).success, false);
+  assert.equal(BuySchema.safeParse({ usdcIn: 1_000_000, idempotencyKey: KEY }).success, false);
   assert.equal(BuySchema.safeParse({}).success, false);
+});
+
+test("schema: ClaimSchema needs exactly a valid idempotency key", () => {
+  assert.equal(ClaimSchema.safeParse({ idempotencyKey: KEY }).success, true);
+  assert.equal(ClaimSchema.safeParse({ idempotencyKey: "abc_DEF-123" }).success, true);
+  assert.equal(ClaimSchema.safeParse({}).success, false);
+  assert.equal(ClaimSchema.safeParse({ idempotencyKey: "x".repeat(65) }).success, false);
+});
+
+/* Idempotency ------------------------------------------------------------------ */
+
+test("idempotency: the same key runs once, concurrent and repeated calls share the result", async () => {
+  let runs = 0;
+  const run = async () => {
+    runs += 1;
+    await new Promise((r) => setTimeout(r, 5));
+    return { market: "M1", n: runs };
+  };
+  const [a, b] = await Promise.all([withIdempotency("open", "same-key-001", run), withIdempotency("open", "same-key-001", run)]);
+  const c = await withIdempotency("open", "same-key-001", run);
+  assert.equal(runs, 1);
+  assert.deepEqual(a, { market: "M1", n: 1 });
+  assert.equal(a, b);
+  assert.equal(c, a);
+  // Another scope with the same key is a different action.
+  await withIdempotency("buy:M1", "same-key-001", run);
+  assert.equal(runs, 2);
+});
+
+test("idempotency: a failed run is not cached, so the retry runs again", async () => {
+  let runs = 0;
+  const flaky = async () => {
+    runs += 1;
+    if (runs === 1) throw new Error("devnet timeout");
+    return "sig-2";
+  };
+  await assert.rejects(withIdempotency("claim:x", "retry-key-001", flaky));
+  assert.equal(await withIdempotency("claim:x", "retry-key-001", flaky), "sig-2");
+  assert.equal(runs, 2);
+  assert.equal(await withIdempotency("claim:x", "retry-key-001", flaky), "sig-2");
+  assert.equal(runs, 2);
 });
 
 test("schema: MarketIdSchema takes draft, slugs and base58, rejects paths", () => {
@@ -133,6 +181,46 @@ test("schema: MarketIdSchema takes draft, slugs and base58, rejects paths", () =
   assert.equal(MarketIdSchema.safeParse("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y").success, true);
   assert.equal(MarketIdSchema.safeParse("../etc").success, false);
   assert.equal(MarketIdSchema.safeParse("").success, false);
+});
+
+/* Wallet state machine --------------------------------------------------------- */
+
+test("wallet: the union has all eight states", () => {
+  assert.deepEqual(
+    [...WALLET_STATES].sort(),
+    ["connecting", "disconnected", "idle", "tx-confirmed", "tx-failed", "tx-pending", "tx-rejected", "wrong-network"]
+  );
+});
+
+test("wallet: networkOk is false only when chains are listed and devnet is missing", () => {
+  assert.equal(networkOk(undefined), true);
+  assert.equal(networkOk([]), true);
+  assert.equal(networkOk(["solana:mainnet", "solana:devnet"]), true);
+  assert.equal(networkOk(["solana:mainnet"]), false);
+});
+
+test("wallet: deriveWalletState covers wallet flags and the action lifecycle", () => {
+  const base = { connecting: false, connected: false, chains: null, txPhase: "none" as const };
+  assert.equal(deriveWalletState(base), "disconnected");
+  assert.equal(deriveWalletState({ ...base, connecting: true }), "connecting");
+  assert.equal(deriveWalletState({ ...base, connected: true, chains: ["solana:mainnet"] }), "wrong-network");
+  assert.equal(deriveWalletState({ ...base, connected: true, chains: ["solana:devnet"] }), "idle");
+  // The demo signer runs without a wallet, so the lifecycle wins over "disconnected".
+  assert.equal(deriveWalletState({ ...base, txPhase: "pending" }), "tx-pending");
+  assert.equal(deriveWalletState({ ...base, txPhase: "confirmed" }), "tx-confirmed");
+  assert.equal(deriveWalletState({ ...base, txPhase: "rejected" }), "tx-rejected");
+  assert.equal(deriveWalletState({ ...base, connected: true, txPhase: "failed" }), "tx-failed");
+});
+
+test("wallet: classifyTxError splits a closed wallet from a failed transaction", () => {
+  const named = new Error("x");
+  named.name = "WalletSignTransactionError";
+  assert.equal(classifyTxError(named), "tx-rejected");
+  assert.equal(classifyTxError(new Error("User rejected the request.")), "tx-rejected");
+  assert.equal(classifyTxError({ code: 4001, message: "denied" }), "tx-rejected");
+  assert.equal(classifyTxError(new Error("custom program error: 0x1771")), "tx-failed");
+  assert.equal(classifyTxError(new CoreError("upstream_timeout", "Solana devnet did not answer.")), "tx-failed");
+  assert.equal(classifyTxError(null), "tx-failed");
 });
 
 /* Error shapes ---------------------------------------------------------------- */

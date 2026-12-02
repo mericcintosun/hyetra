@@ -3,6 +3,7 @@ import { adapterNote, getAdapter } from "@/lib/adapter";
 import { ok } from "@/lib/api";
 import { fail } from "@/lib/errors";
 import { errorFrom, errorJson, readBody } from "@/lib/http";
+import { withIdempotency } from "@/lib/idempotency";
 import { BuySchema, issueHint, MarketIdSchema } from "@/lib/schemas";
 import type { AdapterResult, ApiSuccess } from "@/lib/types";
 
@@ -11,6 +12,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const maxDuration = 30;
 
 // Step 5 of DEMO.md: buy YES cover. The id "draft" means a market with no address yet (fake mode).
+// The idempotencyKey keeps a retry of the same attempt to one swap (per server instance).
 export async function POST(req: Request, { params }: Ctx) {
   const read = await readBody(req);
   if (!read.ok) return read.res;
@@ -21,8 +23,10 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!idParsed.success) return errorJson(fail("invalid_input", issueHint(idParsed.error)));
 
   const adapter = getAdapter();
+  const { idempotencyKey, usdcIn } = parsed.data;
+  const marketId = idParsed.data === "draft" ? null : idParsed.data;
   try {
-    const result = await adapter.buy(idParsed.data === "draft" ? null : idParsed.data, parsed.data.usdcIn);
+    const result = await withIdempotency(`buy:${idParsed.data}`, idempotencyKey, () => adapter.buy(marketId, usdcIn));
     return NextResponse.json<ApiSuccess<AdapterResult>>(ok(result, adapter.mode, adapterNote()));
   } catch (e) {
     return errorFrom(e, "The buy failed. Try again in a moment.");
