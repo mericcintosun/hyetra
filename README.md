@@ -2,6 +2,8 @@
 
 **Rain hedges for outdoor events, priced by the forecast and settled by the rain that fell.** An organizer picks a venue, a date and a rain threshold, and buys cover on a pm-AMM market on Solana.
 
+Hyetra turns one venue, one date and one rain line into a market. It counts how many of the 51 ECMWF ensemble runs put more rain than the line on that venue's grid cell, opens the market at that share (19 of 51 runs over 5 mm opens at 37%), quotes what 400 USDC of cover costs, and settles on the daily total Open-Meteo observed. The demo path is written down step by step in `DEMO.md`.
+
 ## The problem
 
 Say you are running a 140 guest garden wedding outside Göreme on 13 December. If more than 5 mm of rain falls that day, you pay about 400 USDC for a tent and lost deposits. Nobody will sell you cover for that.
