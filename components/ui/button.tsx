@@ -19,7 +19,8 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-11 px-5",
-        sm: "h-9 px-3 text-xs",
+        // 44 px touch target on every size (min-h-11), the small size only tightens padding and type.
+        sm: "h-11 px-3 text-xs",
         lg: "h-14 px-8 text-base",
         icon: "h-11 w-11",
       },
