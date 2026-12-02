@@ -24,6 +24,10 @@ Note: the crawl hit the Phase 4 deploy (verified 10:13 UTC); Phase 5 was committ
 
 - The crawl reported only the same two proof lines (`market`, `traction`). No request was made and none failed: `scripts/proof.mjs` skips the market proof because `DEMO_SIGNER_SECRET_KEY` is absent (`lib/adapter-select.ts` then serves the fake adapter and every surface says "Sample data" in one calm line), and traction has no counter because this deployment has opened no markets. Counting program-wide pm-AMM activity instead would report other teams' volume as ours, so it was not built. Both stay under "QA: external findings"; the operator action is to set `DEMO_SIGNER_SECRET_KEY` and `ADAPTER_MODE=real` on Vercel, after which the market proof runs and a traction counter becomes meaningful.
 
+## QA round 5 (live-site pass round 1, proof findings repeated, 2026-12-02)
+
+- Same two proof lines (`market`, `traction`), no console, pageerror, request, visible or data findings. Rechecked: `scripts/proof.mjs` makes no request for either line when `DEMO_SIGNER_SECRET_KEY` is absent, so there is no failing request shape to fix, and both lines describe that state truthfully. The crawl screenshot of `/hedge/board` shows the sample state as one muted line per card ("Seed market price"), no banner. No code changed; the operator action is unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers) and `ADAPTER_MODE=real` on Vercel, then redeploy.
+
 ## QA: external findings
 
 - `proof market: Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured.` Configuration, not code: the deployment has no funded devnet demo signer, so the app runs the fake adapter and labels results "Sample data". Fix: set `DEMO_SIGNER_SECRET_KEY` (JSON array of 64 numbers, funded with about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel.
