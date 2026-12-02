@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Entrance } from "@/components/entrance";
+import { GaugeFocus } from "@/components/rain-gauge-stage";
 import { ClaimPanel, CopyValue, PriorityFeeLine, ShareResult } from "@/components/result-actions";
+import { SceneSlot } from "@/components/scene-slot";
 import { EmptyState } from "@/components/state-blocks";
 import { adapterNote, getAdapter } from "@/lib/adapter";
 import { PMAMM_PROGRAM_ID } from "@/lib/config";
@@ -29,11 +32,25 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: m ? `${m.city}, ${m.date}: rain market` : "Your rain hedge" };
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+/** The key facts as a plain definition list: label and value on one line, wide gaps, no tiles. */
+function FactList({ items }: { items: { label: string; value: React.ReactNode }[] }) {
   return (
-    <div className="bg-surface p-5">
-      <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-      <div className="mt-2 text-lg">{children}</div>
+    <dl className="space-y-4 text-lg">
+      {items.map((f) => (
+        <div key={f.label} className="flex flex-col gap-1 sm:flex-row sm:gap-6">
+          <dt className="text-base text-muted-foreground sm:w-48 sm:shrink-0">{f.label}</dt>
+          <dd className="min-w-0 font-semibold">{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Scene slot 4: shown on every result page, under the facts. */
+function ResultScene() {
+  return (
+    <div className="mt-20">
+      <SceneSlot n={4} alt="A calendar day with one square marked, a rain gauge filled past its line, and an arrow to a payout card" width={1200} height={500} />
     </div>
   );
 }
@@ -68,6 +85,9 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
   const yes = Number(one(sp.yes));
   const above = one(sp.above);
   const total = one(sp.total);
+  // The server's own count from the open (query `above` and `total`); the gauge shows it.
+  const totalN = Number.isInteger(Number(total)) && Number(total) > 0 ? Number(total) : 51;
+  const aboveN = above !== "" && Number.isInteger(Number(above)) ? Math.min(Math.max(Number(above), 0), totalN) : null;
   const mode = getAdapter().mode;
   const source: ResultSource = one(sp.src) === "devnet" ? "devnet" : "sample";
   const live = source === "devnet" && mode === "real";
@@ -92,8 +112,8 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
   }
   return (
     <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8">
-      <div className="hyetra-enter max-w-4xl">
-        <h1 className="text-4xl leading-tight sm:text-6xl">Your rain hedge for {flow.venue.split(",")[0]}.</h1>
+      <Entrance className="max-w-4xl">
+        <h1 className="text-4xl leading-tight sm:text-display">Your rain hedge for {flow.venue.split(",")[0]}.</h1>
         {live ? (
           <Badge className="mt-6">Devnet demo signer</Badge>
         ) : (
@@ -104,12 +124,21 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
           {above} of {total} ensemble runs put more than {flow.mm} mm on {flow.date}, so the market opens at {pct(p)}. You pay {usdc(cost)} for{" "}
           {yes.toFixed(1)} YES. If the observed total passes {flow.mm} mm, each YES redeems for 1 USDC and you get {usdc(yes)} back.
         </p>
-      </div>
-      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Fact label="Opening price">{pct(p)}</Fact>
-        <Fact label="You pay">{usdc(cost)}</Fact>
-        <Fact label="Paid if it rains">{usdc(yes)}</Fact>
-        <Fact label="Settles on">{flow.date}, Open-Meteo daily total</Fact>
+      </Entrance>
+      <div className="mt-12 flex flex-col gap-12 lg:flex-row lg:items-start">
+        <div className="min-w-0 bg-surface p-6 sm:p-8 lg:w-1/2">
+          <GaugeFocus above={aboveN} total={totalN} thresholdMm={flow.mm} defaultView="close" />
+        </div>
+        <div className="min-w-0 lg:w-1/2">
+          <FactList
+            items={[
+              { label: "Opening price", value: pct(p) },
+              { label: "You pay", value: usdc(cost) },
+              { label: "Paid if it rains", value: usdc(yes) },
+              { label: "Settles on", value: `${flow.date}, Open-Meteo daily total` },
+            ]}
+          />
+        </div>
       </div>
       {live ? (
         <div className="mt-8 max-w-[68ch] space-y-2 text-sm">
@@ -139,6 +168,7 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
         <Button asChild variant="ghost"><Link href={`/hedge/cover?${flowQuery(flow)}`}>Change the cover</Link></Button>
         <BoardLink />
       </div>
+      <ResultScene />
     </div>
   );
 }
@@ -182,8 +212,8 @@ async function MarketResult({ m }: { m: RainMarket }) {
   const observed = obs?.mm ?? m.observedMm;
   return (
     <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8">
-      <div className="hyetra-enter max-w-4xl">
-        <h1 className="text-4xl leading-tight sm:text-6xl">{m.city}, {new Date(`${m.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}</h1>
+      <Entrance className="max-w-4xl">
+        <h1 className="text-4xl leading-tight sm:text-display">{m.city}, {new Date(`${m.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}</h1>
         <Badge className="mt-6" variant={m.status === "open" ? "default" : m.status === "resolved-yes" ? "ink" : "secondary"}>
           {m.status === "open" ? "Open" : m.status === "resolved-yes" ? "Settled YES" : "Settled NO"}
         </Badge>
@@ -196,13 +226,22 @@ async function MarketResult({ m }: { m: RainMarket }) {
           {m.event} at {m.venue}, run by {m.organizer}. YES pays 1 USDC per token if more than {m.thresholdMm} mm falls on the grid cell that day. The market opened
           at {pct(m.membersAbove / m.members)} because {m.membersAbove} of {m.members} ensemble runs said so.
         </p>
-      </div>
+      </Entrance>
 
-      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Fact label="Model now">{pct(m.modelNow)}</Fact>
-        <Fact label="Market price">{pct(m.marketPrice)}</Fact>
-        <Fact label="Traded">{usdc(m.volumeUsdc)} in {m.trades} trades</Fact>
-        <Fact label="Liquidity">{settled ? "Closed" : `L_eff ${L.toFixed(0)} (${days.toFixed(1)} days left)`}</Fact>
+      <div className="mt-12 flex flex-col gap-12 lg:flex-row lg:items-start">
+        <div className="min-w-0 bg-surface p-6 sm:p-8 lg:w-1/2">
+          <GaugeFocus above={m.membersAbove} total={m.members} thresholdMm={m.thresholdMm} defaultView="close" />
+        </div>
+        <div className="min-w-0 lg:w-1/2">
+          <FactList
+            items={[
+              { label: "Model now", value: pct(m.modelNow) },
+              { label: "Market price", value: pct(m.marketPrice) },
+              { label: "Traded", value: `${usdc(m.volumeUsdc)} in ${m.trades} trades` },
+              { label: "Liquidity", value: settled ? "Closed" : `L_eff ${L.toFixed(0)} (${days.toFixed(1)} days left)` },
+            ]}
+          />
+        </div>
       </div>
 
       {!settled && quote && (
@@ -273,6 +312,7 @@ async function MarketResult({ m }: { m: RainMarket }) {
         <ShareResult title={`Hyetra rain market: ${m.city} on ${m.date}`} />
         <BoardLink />
       </div>
+      <ResultScene />
     </div>
   );
 }

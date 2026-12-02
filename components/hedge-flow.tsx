@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Entrance } from "@/components/entrance";
+import { GaugeFocus } from "@/components/rain-gauge-stage";
 import { CopyValue } from "@/components/result-actions";
+import { SceneSlot } from "@/components/scene-slot";
 import { EmptyState, ErrorState } from "@/components/state-blocks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -285,11 +288,11 @@ export function HedgeFlow({
 
       <div className="mt-14 flex flex-col gap-14 lg:flex-row">
         {/* The one question of this step. */}
-        <div className="hyetra-enter lg:w-[52%]">
+        <Entrance className="min-w-0 lg:w-[52%]">
           <p className="text-sm font-bold uppercase tracking-[0.12em] text-muted-foreground">
             Step {idx + 1} of {FLOW_STEPS.length}
           </p>
-          <h1 className="mt-4 text-4xl leading-tight sm:text-6xl">{meta.question}</h1>
+          <h1 className="mt-4 text-4xl leading-tight sm:text-display">{meta.question}</h1>
           <p className="mt-5 max-w-[60ch] text-muted-foreground">{meta.summary}</p>
 
           <div className="mt-10">
@@ -464,16 +467,32 @@ export function HedgeFlow({
               {actionError}
             </p>
           )}
-        </div>
+          {step === "venue" && (
+            <div className="mt-16 max-w-md">
+              <SceneSlot n={2} alt="An organizer holding a phone under the edge of a white tent while a rain cloud gathers over rows of empty chairs" width={800} height={760} />
+            </div>
+          )}
+          {step === "cover" && (
+            <div className="mt-16 max-w-xl">
+              <SceneSlot n={3} alt="A rain gauge filled past its marked line next to a phone whose screen shows a payout arrow, under falling rain" width={960} height={720} />
+            </div>
+          )}
+        </Entrance>
 
-        {/* Live preview of the outcome so far. */}
-        <aside className="lg:w-[48%]" aria-live="polite">
+        {/* Live preview of the outcome so far: the gauge follows the live count over the threshold. */}
+        <aside className="min-w-0 lg:w-[48%]" aria-live="polite">
           <Card>
             <CardHeader>
-              <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">Your hedge so far</p>
+              <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">Preview of your hedge</p>
               <CardTitle className="text-2xl">{s.venue || "No venue yet"}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-6 text-sm leading-relaxed">
+              <GaugeFocus
+                above={pricing ? pricing.above : null}
+                total={pricing ? pricing.total : 51}
+                thresholdMm={s.mm}
+                defaultView={step === "venue" || step === "date" ? "overview" : "close"}
+              />
               {cell ? (
                 <p>
                   Priced and settled on the forecast grid cell around {s.lat?.toFixed(2)}, {s.lon?.toFixed(2)}, roughly {cell.ns} by {cell.ew} km. Price
