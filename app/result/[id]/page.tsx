@@ -5,12 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClaimPanel, ShareResult } from "@/components/result-actions";
-import { getAdapter } from "@/lib/adapter";
+import { adapterNote, getAdapter } from "@/lib/adapter";
 import { GAP_ALERT, modelGap } from "@/lib/data";
 import { flowQuery, parseFlow } from "@/lib/flow";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
-import { explorerUrl, readMarketAccount, rpcLabel, type MarketAccount } from "@/lib/solana";
-import type { RainMarket } from "@/lib/types";
+import { explorerTxUrl, explorerUrl, readMarketAccount, rpcLabel, type MarketAccount } from "@/lib/solana";
+import type { RainMarket, ResultSource } from "@/lib/types";
 import { fetchObservedPrecip, type Observation } from "@/lib/weather";
 
 type Params = Promise<{ id: string }>;
@@ -35,6 +35,27 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,90}$/;
+const base58 = (v: string): string | null => (BASE58.test(v) ? v : null);
+
+/** The plain-words source line, driven by the result's source and the adapter mode. */
+function sourceLine(source: ResultSource, mode: "fake" | "real", note: string | null): string {
+  if (source === "devnet" && mode === "real") return "Opened on Solana devnet through pm-AMM (demo signer), explorer link below.";
+  const base = "Sample data: the live market needs a funded demo signer that is not configured.";
+  return note ? `${base} ${note}` : base;
+}
+
+function TxLink({ label, href, text }: { label: string; href: string; text: string }) {
+  return (
+    <p className="break-all">
+      <span className="font-semibold">{label}:</span>{" "}
+      <a href={href} target="_blank" rel="noreferrer" className="underline decoration-primary decoration-2 underline-offset-4">
+        {text}
+      </a>
+    </p>
+  );
+}
+
 async function DraftResult({ sp }: { sp: Record<string, string | string[] | undefined> }) {
   const flow = parseFlow(sp);
   const p = Number(one(sp.p));
@@ -42,6 +63,13 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
   const yes = Number(one(sp.yes));
   const above = one(sp.above);
   const total = one(sp.total);
+  const mode = getAdapter().mode;
+  const source: ResultSource = one(sp.src) === "devnet" ? "devnet" : "sample";
+  const live = source === "devnet" && mode === "real";
+  const market = base58(one(sp.market));
+  const openSig = base58(one(sp.openSig));
+  const buySig = base58(one(sp.buySig));
+  const seedMode = one(sp.seedMode) === "swap-pulled" ? "swap-pulled" : one(sp.seedMode) === "custom" ? "custom" : null;
   if (!flow.venue || !Number.isFinite(p) || !Number.isFinite(cost)) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-24 sm:px-8">
@@ -55,7 +83,12 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
     <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8">
       <div className="hyetra-enter max-w-4xl">
         <h1 className="text-4xl leading-tight sm:text-6xl">Your rain hedge for {flow.venue.split(",")[0]}.</h1>
-        <Badge variant="warn" className="mt-6">Simulated adapters, no transaction sent</Badge>
+        {live ? (
+          <Badge className="mt-6">Devnet demo signer</Badge>
+        ) : (
+          <Badge variant="warn" className="mt-6">Sample data, no transaction sent</Badge>
+        )}
+        <p className="mt-4 max-w-[68ch] text-sm font-semibold">{sourceLine(source, mode, adapterNote())}</p>
         <p className="mt-6 max-w-[68ch] text-lg leading-relaxed">
           {above} of {total} ensemble runs put more than {flow.mm} mm on {flow.date}, so the market opens at {pct(p)}. You pay {usdc(cost)} for{" "}
           {yes.toFixed(1)} YES. If the observed total passes {flow.mm} mm, each YES redeems for 1 USDC and you get {usdc(yes)} back.
@@ -67,10 +100,24 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
         <Fact label="Paid if it rains">{usdc(yes)}</Fact>
         <Fact label="Settles on">{flow.date}, Open-Meteo daily total</Fact>
       </div>
-      <p className="mt-8 max-w-[68ch] text-sm text-muted-foreground">
-        The market open and the buy ran through the fake adapter in lib/adapter.ts. Once the pm-AMM SDK and a wallet are wired, this page shows the market
-        address and both transaction signatures.
-      </p>
+      {live ? (
+        <div className="mt-8 max-w-[68ch] space-y-2 text-sm">
+          {market && <TxLink label="Market" href={explorerUrl(market)} text={market} />}
+          {openSig && <TxLink label="Open transaction" href={explorerTxUrl(openSig)} text={openSig} />}
+          {buySig && <TxLink label="YES buy transaction" href={explorerTxUrl(buySig)} text={buySig} />}
+          <p className="text-muted-foreground">
+            {seedMode === "swap-pulled"
+              ? "Opened as a standard pm-AMM market and pulled to the forecast price by its first swap."
+              : "Opened as a custom seed pm-AMM market at the forecast price."}{" "}
+            Signed by the devnet demo signer through {rpcLabel()}. Resolve and claim are simulated on seed data in this build.
+          </p>
+        </div>
+      ) : (
+        <p className="mt-8 max-w-[68ch] text-sm text-muted-foreground">
+          The market open and the buy ran through the fake adapter, so there is no market address or signature to show. With a funded devnet demo signer this
+          page lists the market address and both transaction signatures with explorer links.
+        </p>
+      )}
       <div className="mt-10 flex flex-wrap gap-4">
         <ShareResult title={`Rain hedge for ${flow.venue}`} />
         <Button asChild variant="ghost"><Link href={`/hedge/cover?${flowQuery(flow)}`}>Change the cover</Link></Button>
@@ -112,6 +159,11 @@ async function MarketResult({ m }: { m: RainMarket }) {
         <Badge className="mt-6" variant={m.status === "open" ? "default" : m.status === "resolved-yes" ? "ink" : "secondary"}>
           {m.status === "open" ? "Open" : m.status === "resolved-yes" ? "Settled YES" : "Settled NO"}
         </Badge>
+        <p className="mt-4 max-w-[68ch] text-sm font-semibold">
+          {m.marketAddress
+            ? sourceLine("devnet", getAdapter().mode, null)
+            : "Seed data: this market is a fixture record. Its price, trades and settlement are not read from chain."}
+        </p>
         <p className="mt-6 max-w-[68ch] text-lg leading-relaxed">
           {m.event} at {m.venue}, run by {m.organizer}. YES pays 1 USDC per token if more than {m.thresholdMm} mm falls on the grid cell that day. The market opened
           at {pct(m.membersAbove / m.members)} because {m.membersAbove} of {m.members} ensemble runs said so.
@@ -151,8 +203,9 @@ async function MarketResult({ m }: { m: RainMarket }) {
             <h2 className="text-2xl sm:text-3xl">Settlement proof</h2>
             <p className="mt-4 max-w-[60ch] leading-relaxed">
               Observed total: <strong className="font-display text-2xl">{observed} mm</strong> against a {m.thresholdMm} mm line.{" "}
-              {obs ? "Read live from Open-Meteo just now." : `Stored at settlement (live read failed: ${obsError}).`} The resolver is trust based today: it reads
-              this exact URL and calls resolveMarket with the authority key.
+              {obs ? "Read live from Open-Meteo just now." : `Stored at settlement (live read failed: ${obsError}).`} Seed data: the YES or NO outcome comes from
+              the fixture record, and no resolve transaction is sent in this build. The planned resolver reads this exact URL and calls resolveMarket with the
+              authority key.
             </p>
             {obs && (
               <>

@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
-import { getAdapter } from "@/lib/adapter";
-import { fail, ok } from "@/lib/api";
-import type { ApiResponse, RainMarket } from "@/lib/types";
+import { adapterNote, getAdapter } from "@/lib/adapter";
+import { ok } from "@/lib/api";
+import { errorFrom } from "@/lib/http";
+import type { ApiSuccess, RainMarket } from "@/lib/types";
 
 export async function GET() {
   const adapter = getAdapter();
   try {
     const markets = await adapter.listMarkets();
-    return NextResponse.json<ApiResponse<RainMarket[]>>(ok(markets, adapter.mode));
+    return NextResponse.json<ApiSuccess<RainMarket[]>>(ok(markets, adapter.mode, adapterNote()));
   } catch (e) {
-    return NextResponse.json<ApiResponse<RainMarket[]>>(fail("adapter_error", e instanceof Error ? e.message : "List failed"), { status: 500 });
+    return errorFrom(e, "The market list could not be read.");
   }
 }

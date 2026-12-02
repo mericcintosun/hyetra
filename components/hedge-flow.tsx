@@ -7,10 +7,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { postJson } from "@/lib/api";
+import { ApiCallError, postJson } from "@/lib/api";
+import type { ErrorCode } from "@/lib/errors";
 import { DEFAULT_L0, FLOW_STEPS, flowQuery, type FlowState, type StepSlug } from "@/lib/flow";
+import { seedPrice } from "@/lib/market-math";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
-import type { AdapterResult, OpenMarketInput, OpenMarketResult, VenueShortcut } from "@/lib/types";
+import type { AdapterResult, OpenMarketRequest, OpenMarketResult, VenueShortcut } from "@/lib/types";
 import { fetchEnsembleDay, gridCellKm, membersAbove, searchPlaces, type EnsembleDay, type Place } from "@/lib/weather";
 import { cn } from "@/lib/utils";
 
@@ -23,9 +25,20 @@ function isoDay(offset: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Opening price for the pm-AMM: the ensemble share, kept off the 0 and 1 edges. */
-export function seedPrice(above: number, total: number): number {
-  return Math.min(Math.max(above / total, 0.02), 0.98);
+/** Visitor-facing line per error code. The server hint follows it when it adds detail. */
+function errorLine(code: ErrorCode, hint: string): string {
+  switch (code) {
+    case "invalid_input":
+      return `One of the answers is out of range. ${hint}`;
+    case "upstream_timeout":
+      return "Open-Meteo or Solana devnet did not answer in time. Nothing was charged. Try again.";
+    case "upstream_error":
+      return `A service on the way failed. ${hint}`;
+    case "parse_failure":
+      return "A service sent an answer Hyetra could not read. Try again in a minute.";
+    case "not_configured":
+      return `The devnet demo signer is not ready on this deployment. ${hint}`;
+  }
 }
 
 type Ensemble = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; day: EnsembleDay };
@@ -88,7 +101,17 @@ function MemberBars({ totals, threshold }: { totals: number[]; threshold: number
   );
 }
 
-export function HedgeFlow({ step, initial, venueShortcuts }: { step: StepSlug; initial: FlowState; venueShortcuts: VenueShortcut[] }) {
+export function HedgeFlow({
+  step,
+  initial,
+  venueShortcuts,
+  adapterMode,
+}: {
+  step: StepSlug;
+  initial: FlowState;
+  venueShortcuts: VenueShortcut[];
+  adapterMode: "fake" | "real";
+}) {
   const router = useRouter();
   const [s, setS] = useState<FlowState>(initial);
   const [query, setQuery] = useState(initial.venue);
@@ -147,22 +170,27 @@ export function HedgeFlow({ step, initial, venueShortcuts }: { step: StepSlug; i
     setActionError("");
     try {
       setBusy("Opening the market at the forecast price");
-      const input: OpenMarketInput = { venue: s.venue, lat: s.lat, lon: s.lon, date: s.date, thresholdMm: s.mm, seedPrice: pricing.p, L0: DEFAULT_L0 };
-      const opened = await postJson<OpenMarketResult>("/api/markets/open", input);
+      const body: OpenMarketRequest = { placeName: s.venue, lat: s.lat, lon: s.lon, date: s.date, thresholdMm: s.mm, lossUsdc: s.loss };
+      const opened = (await postJson<OpenMarketResult>("/api/markets/open", body)).data;
       setBusy("Buying YES cover");
-      const bought = await postJson<AdapterResult>(`/api/markets/${encodeURIComponent(opened.marketAddress ?? "draft")}/buy`, { usdcIn: quote.usdcIn });
+      const bought = (await postJson<AdapterResult>(`/api/markets/${encodeURIComponent(opened.marketAddress ?? "draft")}/buy`, { usdcIn: quote.usdcIn })).data;
+      // The server count sets the price that was opened; the result page shows that one.
       const extra = new URLSearchParams({
-        p: pricing.p.toFixed(4),
-        above: String(pricing.above),
-        total: String(pricing.total),
+        p: opened.seed.seedPrice.toFixed(4),
+        above: String(opened.seed.above),
+        total: String(opened.seed.members),
         cost: quote.usdcIn.toFixed(2),
         yes: quote.yesOut.toFixed(2),
-        sim: opened.simulated || bought.simulated ? "1" : "0",
+        src: opened.source === "devnet" && bought.source === "devnet" ? "devnet" : "sample",
       });
+      if (opened.marketAddress) extra.set("market", opened.marketAddress);
+      if (opened.signature) extra.set("openSig", opened.signature);
+      if (bought.signature) extra.set("buySig", bought.signature);
+      if (opened.seedMode) extra.set("seedMode", opened.seedMode);
       router.push(`/result/draft?${q}&${extra.toString()}`);
     } catch (e) {
       setBusy(null);
-      setActionError(e instanceof Error ? e.message : "The market could not be opened.");
+      setActionError(e instanceof ApiCallError ? errorLine(e.code, e.hint) : "The market could not be opened. Try again.");
     }
   }
 
@@ -286,7 +314,9 @@ export function HedgeFlow({ step, initial, venueShortcuts }: { step: StepSlug; i
           </div>
           {!next && (
             <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
-              Simulated for now: the market open and the buy run through a mocked adapter. No wallet is asked and no transaction is sent.
+              {adapterMode === "real"
+                ? "Devnet demo signer: one click opens a pm-AMM market on Solana devnet at the forecast price and buys YES. No wallet is asked; the server signs with a funded devnet key. Resolve and claim stay simulated."
+                : "Sample data: the market open and the buy run through the fake adapter because no funded devnet demo signer is configured. No transaction is sent."}
             </p>
           )}
           {actionError && (

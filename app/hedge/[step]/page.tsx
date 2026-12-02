@@ -24,7 +24,9 @@ export default async function HedgeStepPage({ params, searchParams }: { params: 
   const sp = await searchParams;
   const initial = parseFlow(sp);
   // Seed venues become one tap shortcuts; the first five markets, read through the adapter seam.
-  const venueShortcuts = shortcutsFrom(await getAdapter().listMarkets());
+  const adapter = getAdapter();
+  const venueShortcuts = shortcutsFrom(await adapter.listMarkets());
   // Keyed by step and query so browser back and forward restore exactly what the URL holds.
-  return <HedgeFlow key={`${step}?${JSON.stringify(sp)}`} step={step} initial={initial} venueShortcuts={venueShortcuts} />;
+  // Only the derived mode string reaches the client component, never config or the adapter.
+  return <HedgeFlow key={`${step}?${JSON.stringify(sp)}`} step={step} initial={initial} venueShortcuts={venueShortcuts} adapterMode={adapter.mode} />;
 }

@@ -1,19 +1,30 @@
 import { NextResponse } from "next/server";
-import { getAdapter } from "@/lib/adapter";
-import { fail, ok } from "@/lib/api";
-import type { AdapterResult, ApiResponse } from "@/lib/types";
+import { adapterNote, getAdapter } from "@/lib/adapter";
+import { ok } from "@/lib/api";
+import { fail } from "@/lib/errors";
+import { errorFrom, errorJson, readBody } from "@/lib/http";
+import { BuySchema, issueHint, MarketIdSchema } from "@/lib/schemas";
+import type { AdapterResult, ApiSuccess } from "@/lib/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-// Step 5 of DEMO.md: buy YES cover. The id "draft" means a market with no address yet.
+export const maxDuration = 30;
+
+// Step 5 of DEMO.md: buy YES cover. The id "draft" means a market with no address yet (fake mode).
 export async function POST(req: Request, { params }: Ctx) {
+  const read = await readBody(req);
+  if (!read.ok) return read.res;
+  const parsed = BuySchema.safeParse(read.body);
+  if (!parsed.success) return errorJson(fail("invalid_input", issueHint(parsed.error)));
   const { id } = await params;
+  const idParsed = MarketIdSchema.safeParse(id);
+  if (!idParsed.success) return errorJson(fail("invalid_input", issueHint(idParsed.error)));
+
   const adapter = getAdapter();
   try {
-    const body = (await req.json()) as { usdcIn?: number };
-    const result = await adapter.buy(id === "draft" ? null : id, Number(body.usdcIn ?? 0));
-    return NextResponse.json<ApiResponse<AdapterResult>>(ok(result, adapter.mode));
+    const result = await adapter.buy(idParsed.data === "draft" ? null : idParsed.data, parsed.data.usdcIn);
+    return NextResponse.json<ApiSuccess<AdapterResult>>(ok(result, adapter.mode, adapterNote()));
   } catch (e) {
-    return NextResponse.json<ApiResponse<AdapterResult>>(fail("adapter_error", e instanceof Error ? e.message : "Buy failed"), { status: 500 });
+    return errorFrom(e, "The buy failed. Try again in a moment.");
   }
 }

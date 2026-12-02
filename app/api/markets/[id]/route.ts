@@ -1,20 +1,25 @@
 import { NextResponse } from "next/server";
-import { getAdapter } from "@/lib/adapter";
-import { fail, ok } from "@/lib/api";
-import type { ApiResponse, RainMarket } from "@/lib/types";
+import { adapterNote, getAdapter } from "@/lib/adapter";
+import { ok } from "@/lib/api";
+import { fail } from "@/lib/errors";
+import { errorFrom, errorJson } from "@/lib/http";
+import { issueHint, MarketIdSchema } from "@/lib/schemas";
+import type { ApiSuccess, RainMarket } from "@/lib/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: Request, { params }: Ctx) {
   const { id } = await params;
+  const idParsed = MarketIdSchema.safeParse(id);
+  if (!idParsed.success) return errorJson(fail("invalid_input", issueHint(idParsed.error)));
   const adapter = getAdapter();
   try {
-    const market = await adapter.getMarket(id);
+    const market = await adapter.getMarket(idParsed.data);
     if (!market) {
-      return NextResponse.json<ApiResponse<RainMarket>>(fail("not_found", `No market with id ${id}`), { status: 404 });
+      return NextResponse.json(fail("invalid_input", "No market with that id."), { status: 404 });
     }
-    return NextResponse.json<ApiResponse<RainMarket>>(ok(market, adapter.mode));
+    return NextResponse.json<ApiSuccess<RainMarket>>(ok(market, adapter.mode, adapterNote()));
   } catch (e) {
-    return NextResponse.json<ApiResponse<RainMarket>>(fail("adapter_error", e instanceof Error ? e.message : "Read failed"), { status: 500 });
+    return errorFrom(e, "The market could not be read.");
   }
 }

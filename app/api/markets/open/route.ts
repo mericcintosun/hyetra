@@ -1,16 +1,30 @@
 import { NextResponse } from "next/server";
-import { getAdapter } from "@/lib/adapter";
-import { fail, ok } from "@/lib/api";
-import type { ApiResponse, OpenMarketInput, OpenMarketResult } from "@/lib/types";
+import { adapterNote, getAdapter } from "@/lib/adapter";
+import { ok } from "@/lib/api";
+import { fail } from "@/lib/errors";
+import { DEFAULT_L0 } from "@/lib/flow";
+import { fetchForecastSeed } from "@/lib/forecast-seed";
+import { errorFrom, errorJson, readBody } from "@/lib/http";
+import { issueHint, OpenMarketSchema } from "@/lib/schemas";
+import type { ApiSuccess, OpenMarketResult } from "@/lib/types";
 
-// Step 5 of DEMO.md: open a forecast seeded market. Input validation lands in Phase 2.
+export const maxDuration = 30;
+
+// Step 5 of DEMO.md: count the ensemble on the server, then open a market at that share.
+// Fake mode returns a simulated result; real mode opens a pm-AMM market on devnet.
 export async function POST(req: Request) {
+  const read = await readBody(req);
+  if (!read.ok) return read.res;
+  const parsed = OpenMarketSchema.safeParse(read.body);
+  if (!parsed.success) return errorJson(fail("invalid_input", issueHint(parsed.error)));
+
   const adapter = getAdapter();
   try {
-    const input = (await req.json()) as OpenMarketInput;
-    const result = await adapter.openMarket(input);
-    return NextResponse.json<ApiResponse<OpenMarketResult>>(ok(result, adapter.mode));
+    const { lat, lon, date, thresholdMm } = parsed.data;
+    const seed = await fetchForecastSeed(lat, lon, date, thresholdMm);
+    const result = await adapter.openMarket({ ...parsed.data, seed, L0: DEFAULT_L0 });
+    return NextResponse.json<ApiSuccess<OpenMarketResult>>(ok(result, adapter.mode, adapterNote()));
   } catch (e) {
-    return NextResponse.json<ApiResponse<OpenMarketResult>>(fail("adapter_error", e instanceof Error ? e.message : "Open failed"), { status: 500 });
+    return errorFrom(e, "Opening the market failed. Try again in a moment.");
   }
 }
