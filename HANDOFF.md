@@ -4,9 +4,111 @@ You are picking up a running Next.js 15 app. Read `IDENTITY.md`, then this file,
 
 ## Goal
 
-Phase 2 (the real pm-AMM market behind the adapter): DEMO.md step 5 becomes real. `POST /api/markets/open` recounts the ensemble on the server and opens a pm-AMM market on Solana devnet through `@pm-amm/sdk` at that share; `POST /api/markets/[id]/buy` swaps USDC for YES; `/result/draft` shows the market address, both signatures and explorer links. Signed by a server-held devnet demo signer, labelled "Devnet demo signer". The fake adapter stays the default and the permanent fallback.
+Phase 3 (demo path end to end with real data): every DEMO.md step 1 to 7 has a real adapter path and a fallback branch in the same file. Claim (step 7) is real for a resolved on-chain market address and labelled simulated otherwise. Every demo route has a Skeleton, an ErrorState with retry and an EmptyState with a call to action. Open, buy and claim are idempotent and their buttons are disabled by pending state. A wallet state machine shows the transaction lifecycle.
 
 ## Status
+
+All five slices written. Nothing was installed, built, tested or run by the agent (no shell in this phase). Every runtime claim is unverified until the runner reports.
+
+- Slice 1, write guards and idempotency: done. `lib/idempotency.ts`, `IdempotencyKeySchema` and `ClaimSchema` in `lib/schemas.ts`, `attemptKey` and `clearAttemptKey` in `lib/api.ts`, all three write routes wrapped, 3 new tests (schema key, same key runs once, failed run retried).
+- Slice 2, state triad: done. `components/state-blocks.tsx`, four named skeletons, three new segment `error.tsx` files, `not-found.tsx` with `EmptyState`, empty branches on `/`, `/hedge/venue`, `/hedge/date` (and threshold, cover), `/result/[id]` and `/about`.
+- Slice 3, wallet state machine: done. `lib/wallet-state.ts` (4 tests), `components/wallet-provider.tsx`, `components/wallet-status.tsx`, provider in `app/layout.tsx`, two packages pinned.
+- Slice 4, real claim and balance: done, with the SDK call unverified (`claim_real` has never run). `realAdapter.claim`, `readUsdcBalance`, result page balance, DEMO.md per-step table.
+- Slice 5, performance, reset and seed: done. Server forecast cache, client cache TTL, one fetching effect per step, `next/image` for the illustrations and the mark, seed signer check, `scripts/demo-reset.mjs`, `demo:reset` script.
+
+## Decisions (Phase 3)
+
+- **Persistence.** Chosen: row 1 for seeded reads (`lib/data/seed.json` through the adapter) plus row 4, the proof is the chain (market address and signatures travel in the `/result/draft` query and link to the explorer). No KV, no Postgres, so no `lib/store.ts` and no `schema:push` script. Rejected row 2 (KV): its only candidate use is a shared list of user-opened markets, which belongs to the later live-list decoding work and is not needed by any DEMO.md step, because the result page reads the market address and signatures from its query string. Rejected row 3. Reason: the module scope maps in `lib/adapter-real.ts` (`opened`), `lib/idempotency.ts` and `lib/forecast-seed.ts` are per-instance caches only and never the source of truth.
+- **Idempotency is per instance.** `withIdempotency(scope, key, run)` (`lib/idempotency.ts:36`) shares one in-flight promise per key, returns the stored result on a repeat for 10 minutes, caps at 200 entries and never caches a thrown error. Two Vercel instances do not share it. The client adds a second guard: `HedgeFlow` keeps the open result of the current attempt in `openedRef`, so a retry after a failed buy skips the open and only re-sends the buy with the same key.
+- **Client keys.** `attemptKey(scope, attempt)` (`lib/api.ts:39`) makes a `crypto.randomUUID()` once per attempt and stores it in `sessionStorage` under `hyetra:idem:<scope>:<flow query or market id>`; cleared on success. Without `randomUUID` (non secure context) it falls back to a time plus random string that still fits the schema.
+- **Wallet limits.** Signing is done by the "Devnet demo signer" in this build. A connected wallet (Phantom, Solflare, detected through Wallet Standard with `wallets={[]}`) is shown as the organizer identity and is never asked to sign. A website cannot switch a wallet's network, so "Switch to devnet" disconnects and shows where the setting lives, then offers reconnect. `networkOk` reads the Wallet Standard `chains` list; Phantom and Solflare list devnet among their chains, so in practice `wrong-network` shows only for wallets that list chains without `solana:devnet`.
+- **tx-rejected is reachable only with browser signing.** With the demo signer no wallet prompt opens, so the open, buy and claim lifecycles end in `tx-confirmed` or `tx-failed`. `classifyTxError` is unit-tested for the rejected case and ready for the browser signing step.
+- **Reset is a no-op on chain.** Every open makes a fresh market address and the settled demo market is fixture data, so stale devnet state cannot change what the audience sees. `npm run demo:reset` only rewrites `fixtures/seed-state.json`. A funded signer is the only prerequisite.
+- **Resolution stays seed-backed, resolver script is later.** Step 6 keeps the seed `status` and `observedMm` plus the live Open-Meteo read with the seed value as fallback.
+- **Claim is real only when it can be.** `realAdapter.claim` (`lib/adapter-real.ts:438`) runs `send.claimWinnings` only for a base58 market address that is not a seed id, with an SDK that has the method, and a market account that does not say "not resolved". Seed ids, non addresses, a missing method, an unresolved market or a failed call go to `claim_fallback`, which delegates to `fakeAdapter.claim` and puts the reason in the note. `not_configured` (no usable signer) still propagates as an error.
+- **Ask-first answers (defaults taken, no human available in this run).** New dependencies: exactly `@solana/wallet-adapter-react ^0.15.39` and `@solana/wallet-adapter-base ^0.9.27`, no `@solana/wallet-adapter-wallets`. New routes: none. New env variables: none, so `.env.example` and `.farm-live.json` are unchanged.
+- **Images.** `SceneSlot` and `BrandMark` render through `next/image` with explicit width and height; SVGs pass `unoptimized` because the Next optimizer does not process SVG by default. The SVGs stay in `public/illustrations/`.
+
+## Failed attempts
+
+None in Phase 3. No error was hit twice, because nothing could be run.
+
+## Files changed (Phase 3)
+
+New:
+- `lib/idempotency.ts`, `lib/wallet-state.ts`
+- `components/state-blocks.tsx`, `components/wallet-provider.tsx`, `components/wallet-status.tsx`
+- `app/hedge/[step]/error.tsx`, `app/result/[id]/error.tsx`, `app/about/error.tsx`
+- `scripts/demo-reset.mjs`, `.farm-commits.json`
+
+Edited:
+- `lib/schemas.ts`, `lib/api.ts`, `lib/types.ts` (`balanceBefore`, `balanceAfter`), `lib/adapter.ts` (`signerAddress`), `lib/adapter-real.ts` (real claim, `signerAddress`), `lib/solana.ts` (`readUsdcBalance`), `lib/forecast-seed.ts` (cache), `lib/weather.ts` (client cache TTL)
+- `app/api/markets/open/route.ts`, `app/api/markets/[id]/buy/route.ts`, `app/api/markets/[id]/claim/route.ts`
+- `app/layout.tsx`, `app/page.tsx`, `app/error.tsx`, `app/not-found.tsx`, `app/loading.tsx`, `app/hedge/[step]/loading.tsx`, `app/result/[id]/loading.tsx`, `app/result/[id]/page.tsx`, `app/about/loading.tsx`, `app/about/page.tsx`
+- `components/hedge-flow.tsx`, `components/result-actions.tsx`, `components/loading-blocks.tsx`, `components/scene-slot.tsx`, `components/brand-mark.tsx`
+- `scripts/seed.mjs`, `tests/core.test.ts`, `package.json`, `README.md`, `DEMO.md`, `CLAUDE.md`, `HANDOFF.md`
+
+## Commands run
+
+None.
+
+## Open questions
+
+- **Browser signing** is the next step: the connected wallet should sign open, buy and claim, with the demo signer as the fallback for judges without a wallet. Until then `tx-rejected` cannot happen on the demo path.
+- **`@pm-amm/sdk` pin.** Still `"latest"` with `@anchor-lang/core`; pin both from `package-lock.json` after the next install.
+- **`claim_real` is unverified.** The call `client.send.claimWinnings({ market })` and the resolved flags read by `resolvedOnChain` (`resolved`, `isResolved`, `status`, `outcome`) are guesses, listed in the header of `lib/adapter-real.ts`. The demo's claim is on the seed market `alsancak-harbour-fair`, so it takes `claim_fallback` with "Seed market, settlement is simulated." "Opened by this signer" is not checked separately: `claimWinnings` pays only positions the signer holds.
+- **wallet-adapter build.** `@solana/wallet-adapter-react` pulls the mobile wallet adapter. If the build fails on it twice, keep the provider and render the machine from the demo signer lifecycle alone (cut protocol).
+- **One web3.js copy.** Check `npm ls @solana/web3.js` after install; the root `overrides` entry should hold it to one copy.
+- **Wallet panel placement.** The wallet panel sits under the open button and inside the claim panel. With the demo signer and no wallet it shows "Connecting a wallet is optional", so the demo path has no connect screen, no faucet and no signup.
+
+## State triad per route
+
+| Route | Skeleton | ErrorState with retry | EmptyState with CTA |
+| --- | --- | --- | --- |
+| `/` | `HomeSkeleton` in `app/loading.tsx:4` | `app/error.tsx:9`, `onRetry={reset}` | `app/page.tsx:98`, no open markets, CTA `/hedge/venue` |
+| `/hedge/[step]` | `HedgeSkeleton` in `app/hedge/[step]/loading.tsx:4` | `app/hedge/[step]/error.tsx:9`; in-step `components/hedge-flow.tsx:277` (place search, "Search again") and `:443` (ensemble, "Fetch the runs again") | `components/hedge-flow.tsx:285` (zero places, "Try Göreme" from the seed shortcuts), `:452` (no runs, CTA back to the venue plus one retry) |
+| `/result/[id]` | `ResultSkeleton` in `app/result/[id]/loading.tsx:4` | `app/result/[id]/error.tsx:9` | unknown id: `notFound()` to `app/not-found.tsx:7`, CTA `/hedge/venue`; draft without data: `app/result/[id]/page.tsx:77` |
+| `/about` | `AboutSkeleton` in `app/about/loading.tsx:4` | `app/about/error.tsx:8` | `app/about/page.tsx:104`, empty devnet read, CTA `/hedge/venue` |
+
+## Spec check (Phase 3, by reading files)
+
+Met:
+- Real path and fallback per step, same file: listed per step in `DEMO.md` ("Real and fake after Phase 3"). Step 7: `claim_fallback` at `lib/adapter-real.ts:442`, `claim_real` at `lib/adapter-real.ts:470`, both inside `realAdapter.claim` (`:438`).
+- No store driver: no `lib/store.ts`; Grep for `@vercel/kv|@upstash|pg|drizzle|prisma` imports finds none in `app/`, `components/`, `lib/`.
+- Grep `writeFileSync|writeFile|mkdirSync|appendFile` over `app/`, `components/`, `lib/`: zero hits. `scripts/seed.mjs` and `scripts/demo-reset.mjs` (`rmSync`) are the only writers.
+- No new env names, no new `NEXT_PUBLIC_` secret. `process.env` appears only in `lib/config.ts:8` and `lib/brand-files.ts:2` (plus a comment in `lib/solana.ts:3`).
+- `lib/wallet-state.ts:5` declares the union with all eight literals; `WALLET_STATES` at `:15`. `components/wallet-status.tsx` cases: `disconnected` :79, `connecting` :97, `wrong-network` :107 with the "Switch to devnet" `Button` at :121, `idle` :127, `tx-pending` :139, `tx-confirmed` :142, `tx-rejected` :159 ("You closed the wallet prompt, so nothing was signed and nothing was charged."), `tx-failed` :171 ("The network or the program rejected it.").
+- Idempotency: `withIdempotency` imported and called in `app/api/markets/open/route.ts:8,27`, `app/api/markets/[id]/buy/route.ts:6,29`, `app/api/markets/[id]/claim/route.ts:6,30`; `idempotencyKey` in `lib/schemas.ts:25,30,34`.
+- Disabled by state: `components/hedge-flow.tsx:391` `disabled={!canContinue || busy !== null}`, the loss input at `:372` `disabled={busy !== null}`, `components/result-actions.tsx:109` `disabled={state !== "idle"}`. No timeouts.
+- `.safeParse` first: open `OpenMarketSchema.safeParse` right after `readBody`; buy `BuySchema.safeParse`; claim `ClaimSchema.safeParse` at `app/api/markets/[id]/claim/route.ts:20`. Failures return `errorJson(fail("invalid_input", issueHint(...)))`, the `{ error, hint }` shape from `lib/errors.ts`.
+- No chained fetch effects: `components/hedge-flow.tsx` has the place search effect (venue step only) and `useEnsemble` (disabled on the venue step); neither reads the other's result. Threshold and cover reuse the date step's response through the 10 minute cache in `lib/weather.ts`.
+- `next/image`: `components/scene-slot.tsx` and `components/brand-mark.tsx`; Grep `<img` in `app/`, `components/`: zero hits.
+- Server forecast cache: `lib/forecast-seed.ts`, key `lat.toFixed(2),lon.toFixed(2),date`, TTL 10 minutes, cap 100, logs `[core] forecast_cache hit` and `miss` (:54, :56).
+- `demo:reset` in `package.json`, `scripts/demo-reset.mjs` exists, README "Resetting the demo" documents the on-chain no-op.
+- Seed data keeps `/`, `/hedge/*` and `/result/alsancak-harbour-fair` non-empty: `lib/data/seed.json` is untouched (8 open, 2 settled).
+- Stack claims: README names Next.js 15, React 19, Tailwind CSS 4, zod 4, `@solana/web3.js` 1.98, and the two wallet-adapter packages added here only.
+- Tripwire greps over `app/`, `components/`, `lib/`: dead hexes, banned keyframes and props: zero. Hex literals: only `app/opengraph-image.tsx` (allowed) and `app/globals.css`. One `@keyframes`, `hyetra-slide-in`. One `<BrandMark` (`components/site-header.tsx:13`). Em dash, en dash and spaced double hyphen: zero in the repo outside `node_modules`. Banned words: zero in `app/`, `components/`, `lib/`, `scripts/`.
+
+Not met or unverified:
+- Build, tests, install, proof and every devnet call are unverified (runner's job). The new tests (3 idempotency and schema, 4 wallet) were checked by reading only.
+- `claim_real` has never run; the SDK method and the resolved flags are assumptions.
+- `tx-rejected` cannot occur on the demo path until browser signing lands (see Decisions).
+- `wrong-network` will rarely render with Phantom or Solflare, since both list devnet among their chains.
+- Timing goals (under 5 s to the open click, under 10 s with the open on chain) are not measured.
+
+## Next best step
+
+1. Runner: `npm install`, `npm run build`, `npm test`, `npm run demo:reset`, then the DEMO.md walk three times with Göreme, Izmir and London in real mode.
+2. Reconcile `claimWinnings` and the market account flags with the installed `@pm-amm/sdk` types, then pin the SDK.
+3. Browser signing with the connected wallet (open, buy, claim), demo signer as fallback; this makes `tx-rejected` reachable.
+4. Resolver script (local or GitHub Actions) so a user-opened market can settle and take the real claim path.
+5. Phase 5: K6 signatures 2 and 3.
+
+## Goal (Phase 2, history)
+
+Phase 2 (the real pm-AMM market behind the adapter): DEMO.md step 5 becomes real. `POST /api/markets/open` recounts the ensemble on the server and opens a pm-AMM market on Solana devnet through `@pm-amm/sdk` at that share; `POST /api/markets/[id]/buy` swaps USDC for YES; `/result/draft` shows the market address, both signatures and explorer links. Signed by a server-held devnet demo signer, labelled "Devnet demo signer". The fake adapter stays the default and the permanent fallback.
+
+## Status (Phase 2, history)
 
 Phase 2 written, all five slices. Nothing was built, tested or run against devnet by the agent; every runtime claim below is unverified until the runner reports.
 
@@ -48,7 +150,7 @@ Phase 2 written, all five slices. Nothing was built, tested or run against devne
 - **API ids.** `/api/markets/draft/buy` and `/api/markets/draft/claim` map the id `draft` to `null` (a market with no address yet). The claim panel posts the seed market id.
 - **API error status.** Superseded in Phase 2: failures are `{ error, hint }` with the status from `statusFor()` in `lib/errors.ts` (400, 502, 503, 504; unknown id on `GET /api/markets/[id]` is 404 with `invalid_input`).
 
-## Failed attempts
+## Failed attempts (Phase 2)
 
 None in Phase 2. No error was hit twice, because nothing could be run; the SDK integration is written against assumptions, not against a failing build.
 
@@ -70,11 +172,11 @@ Edited:
 - `components/hedge-flow.tsx`, `components/result-actions.tsx`
 - `package.json`, `next.config.ts`, `.env.example`, `README.md`, `DEMO.md`, `CLAUDE.md`, `HANDOFF.md`
 
-## Commands run
+## Commands run (Phase 2)
 
 None that touch the project: no npm, no build, no tests, no git. One accidental no-op `echo skip` went through the shell tool during the handoff edit; it read and wrote nothing.
 
-## Open questions
+## Open questions (Phase 2)
 
 - **Unverified by the agent (runner's job):** `npm install`, `npm run build`, `npm test`, `npm run proof`, and any devnet transaction. The 19 tests in `tests/core.test.ts` were checked by reading only.
 - **SDK version to pin.** `@pm-amm/sdk` and `@anchor-lang/core` are `"latest"` in `package.json` because no version could be verified. Pin the SDK version after the first install (read it from `package-lock.json`).
@@ -107,7 +209,7 @@ Not met or partly met:
 - `realAdapter.listMarkets` does not decode chain accounts (out of scope; seed plus process map).
 - Wallet connect, tx lifecycle UX and per-step loading are Phase 3, as the spec says.
 
-## Next best step
+## Next best step (Phase 2, history)
 
 1. Runner: `npm install`, `npm run build`; fix any `@pm-amm/sdk` mismatch in `lib/adapter-real.ts` only. Then `npm test` and, with the funded signer, `npm run proof`.
 2. Pin `@pm-amm/sdk` and `@anchor-lang/core` to the installed versions, then replace the narrow interfaces with the SDK's own types and delete `types/vendor.d.ts`.

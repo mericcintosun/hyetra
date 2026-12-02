@@ -90,3 +90,24 @@ const state = {
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 console.log(`seed: wrote ${ordered.length} markets (${state.counts.open} open, ${state.counts.settled} settled) to fixtures/seed-state.json`);
+
+// Signer check. Prints the public address only; the secret key is never printed.
+const secret = process.env.DEMO_SIGNER_SECRET_KEY?.trim();
+if (!secret) {
+  console.log("seed: fake adapter mode, no signer");
+} else {
+  let bytes = null;
+  try {
+    bytes = JSON.parse(secret);
+  } catch {
+    bytes = null;
+  }
+  if (!Array.isArray(bytes) || bytes.length !== 64 || !bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) {
+    console.log("seed: DEMO_SIGNER_SECRET_KEY is set but is not a JSON array of 64 numbers, so the app stays in fake adapter mode");
+  } else {
+    const { Keypair } = await import("@solana/web3.js");
+    const address = Keypair.fromSecretKey(Uint8Array.from(bytes)).publicKey.toBase58();
+    console.log(`seed: devnet demo signer ${address}`);
+    console.log("seed: it needs about 0.5 devnet SOL for fees (faucet.solana.com); mUSDC is requested from the pm-AMM faucet automatically");
+  }
+}

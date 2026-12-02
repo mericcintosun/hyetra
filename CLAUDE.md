@@ -10,6 +10,7 @@ npm run build   # must stay green after every change
 npm run seed    # validates lib/data/seed.json, writes fixtures/seed-state.json (deterministic)
 npm test        # tsx --test tests/*.test.ts (pure functions, no network)
 npm run proof   # live ensemble, devnet and market proofs into README PROOF blocks, exits 0
+npm run demo:reset  # deletes fixtures/seed-state.json and re-runs the seed (on-chain reset is a no-op)
 ```
 
 ## Architecture in one breath

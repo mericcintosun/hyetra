@@ -42,22 +42,25 @@ export function ensembleUrl(lat: number, lon: number): string {
   return `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&hourly=precipitation&models=${ENSEMBLE_MODEL}&forecast_days=15&timezone=auto`;
 }
 
-const ensembleCache = new Map<string, EnsembleDay>();
+const ENSEMBLE_CACHE_TTL_MS = 10 * 60 * 1000;
+const ensembleCache = new Map<string, { day: EnsembleDay; at: number }>();
 
 /**
  * Fetches the ensemble and returns one daily total per member for `date`.
- * Throws when the date is outside the 15 day ensemble horizon.
+ * Throws when the date is outside the 15 day ensemble horizon. Cached by cell and
+ * date for 10 minutes, so the threshold and cover steps reuse the date step's fetch.
  */
 export async function fetchEnsembleDay(lat: number, lon: number, date: string, signal?: AbortSignal): Promise<EnsembleDay> {
   const url = ensembleUrl(lat, lon);
   const key = `${url}|${date}`;
   const hit = ensembleCache.get(key);
-  if (hit) return hit;
+  if (hit && Date.now() - hit.at <= ENSEMBLE_CACHE_TTL_MS) return hit.day;
 
   const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`Ensemble request failed (${res.status})`);
   const day: EnsembleDay = { totals: ensembleTotals(await res.json(), date), model: ENSEMBLE_MODEL, url };
-  ensembleCache.set(key, day);
+  if (ensembleCache.size >= 100) ensembleCache.clear();
+  ensembleCache.set(key, { day, at: Date.now() });
   return day;
 }
 
