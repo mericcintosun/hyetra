@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Manrope, Unbounded } from "next/font/google";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
+import { HyetraWalletProvider } from "@/components/wallet-provider";
 import { getAdapter } from "@/lib/adapter";
+import { PUBLIC_DEVNET_ENDPOINT } from "@/lib/wallet-state";
 import "./globals.css";
 
 const unbounded = Unbounded({ subsets: ["latin"], display: "swap", variable: "--font-unbounded" });
@@ -27,7 +29,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={`${unbounded.variable} ${manrope.variable}`}>
       <body className="min-h-screen antialiased">
         <SiteHeader lastSettledId={lastSettledId} />
-        <main>{children}</main>
+        <HyetraWalletProvider endpoint={PUBLIC_DEVNET_ENDPOINT}>
+          <main>{children}</main>
+        </HyetraWalletProvider>
         <footer className="mt-32 border-t border-border">
           <div className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-10 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
             <p>Hyetra runs on Solana devnet. Forecasts and observations from Open-Meteo. Not insurance.</p>

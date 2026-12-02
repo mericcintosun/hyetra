@@ -8,7 +8,8 @@
     "start": "next start",
     "seed": "node scripts/seed.mjs",
     "test": "tsx --test tests/*.test.ts",
-    "proof": "node scripts/proof.mjs"
+    "proof": "node scripts/proof.mjs",
+    "demo:reset": "node scripts/demo-reset.mjs"
   },
   "dependencies": {
     "@anchor-lang/core": "latest",
@@ -17,6 +18,8 @@
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@solana/spl-token": "^0.4.9",
+    "@solana/wallet-adapter-base": "^0.9.27",
+    "@solana/wallet-adapter-react": "^0.15.39",
     "@solana/web3.js": "^1.98.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -39,6 +42,6 @@
     "typescript": "^5"
   },
   "overrides": {
-    "@solana/web3.js": "$@solana/web3.js"
+    "@solana/web3.js": "^1.98.0"
   }
 }
