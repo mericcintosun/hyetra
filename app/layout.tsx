@@ -2,23 +2,31 @@ import type { Metadata } from "next";
 import { Manrope, Unbounded } from "next/font/google";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
+import { getAdapter } from "@/lib/adapter";
 import "./globals.css";
 
 const unbounded = Unbounded({ subsets: ["latin"], display: "swap", variable: "--font-unbounded" });
 const manrope = Manrope({ subsets: ["latin", "latin-ext"], display: "swap", variable: "--font-manrope" });
 
 export const metadata: Metadata = {
-  title: "Hyetra: rain hedges for outdoor events, priced by the forecast",
+  title: { default: "Hyetra: rain hedges for outdoor events", template: "%s | Hyetra" },
   description:
     "Pick your venue, your date and a rain threshold. Hyetra prices the hedge from 51 ensemble weather runs, opens a pm-AMM market on Solana, and settles it on the observed rainfall.",
   metadataBase: new URL("https://hyetra.vercel.app"),
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  let lastSettledId: string | null = null;
+  try {
+    const all = await getAdapter().listMarkets();
+    lastSettledId = all.find((m) => m.status !== "open")?.id ?? null;
+  } catch {
+    lastSettledId = null;
+  }
   return (
     <html lang="en" className={`${unbounded.variable} ${manrope.variable}`}>
       <body className="min-h-screen antialiased">
-        <SiteHeader />
+        <SiteHeader lastSettledId={lastSettledId} />
         <main>{children}</main>
         <footer className="mt-32 border-t border-border">
           <div className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-10 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">

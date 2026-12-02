@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getChainPulse, type ChainPulse } from "@/lib/solana";
 
-export const metadata: Metadata = { title: "Method: how Hyetra prices and settles rain | Hyetra" };
+export const metadata: Metadata = { title: "Method: how Hyetra prices and settles rain" };
 export const revalidate = 60;
 
 const pieces = [
