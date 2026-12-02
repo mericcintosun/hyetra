@@ -5,10 +5,16 @@ small program records the weather side next to it, so anyone can check what a ma
 was about and what it settled on:
 
 - `register_market(lat_e4, lon_e4, date_yyyymmdd, threshold_tenths_mm, seed_bps)`
-  creates a PDA at `["venue-market", pm_amm_market]` with the grid cell, the event
-  date, the threshold and the ensemble probability the market was seeded with.
+  creates a PDA at `["venue-market", pm_amm_market, authority]` with the grid cell, the
+  event date, the threshold and the ensemble probability the market was seeded with.
+  Open to any signer by design; the authority key in the seeds means a stranger's
+  record never takes the resolver's address. Readers derive the PDA with the resolver
+  key they trust. Emits `MarketRegistered`.
 - `record_observation(observed_tenths_mm, source_hash)` writes the observed daily
-  rainfall and a SHA-256 of the raw Open-Meteo response. Authority only, once.
+  rainfall and a SHA-256 of the raw Open-Meteo response. Authority only (`has_one`
+  plus the seeds), once (`AlreadySettled`). Emits `ObservationRecorded` with the slot.
+
+Unit tests for the pure checks: `cargo test` inside `programs/app`.
 
 ## Build and deploy (devnet)
 
