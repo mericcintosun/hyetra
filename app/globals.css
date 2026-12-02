@@ -102,15 +102,50 @@ h2 {
   letter-spacing: -0.02em;
 }
 
-/* L7 diagonal split: the accent block is cut by a clip-path, never a grid seam.
-   Mobile stacks the halves and keeps a shallow diagonal on the top edge. */
-.hyetra-diagonal {
-  clip-path: polygon(0 7%, 100% 0, 100% 100%, 0 100%);
+/* Body measure: running text never runs wider than 72ch. */
+p {
+  max-width: 72ch;
 }
-@media (min-width: 1024px) {
-  .hyetra-diagonal {
-    clip-path: polygon(22% 0, 100% 0, 100% 100%, 0 100%);
-  }
+
+/* Folded detail (details/summary): one line, a square plus or minus, no rules. */
+.hyetra-fold > summary {
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.hyetra-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.hyetra-fold > summary::before {
+  content: "+";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-family: var(--font-display);
+}
+.hyetra-fold[open] > summary::before {
+  content: "-";
+}
+.hyetra-fold > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* L7 diagonal split: a full-bleed accent layer cut by a clip-path, never a grid seam.
+   From lg up it sits behind the hero; below lg the halves stack and the gauge block
+   keeps a shallow diagonal on its top edge (.hyetra-stack-cut). */
+.hyetra-split {
+  clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%);
+  animation: hyetra-angle 1100ms cubic-bezier(0.19, 1, 0.22, 1);
 }
 
 .hyetra-stack-cut {
@@ -122,9 +157,21 @@ h2 {
   }
 }
 
+/* The diagonal angle eases on load: the cut starts nearly upright and settles at its slope.
+   The block is decorative and visible at every frame, so nothing waits for it. */
+@keyframes hyetra-angle {
+  from {
+    clip-path: polygon(52% 0, 100% 0, 100% 100%, 48% 100%);
+  }
+  to {
+    clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%);
+  }
+}
+
 /* M2 slide: translateX(-24px) to 0 plus fade, 550ms, cubic-bezier(0.19, 1, 0.22, 1).
-   Pure CSS, so the content still arrives with JavaScript off. Stagger rides nth-child. */
-@keyframes hyetra-slide-in {
+   components/entrance.tsx adds .hyetra-slide only after mount on a client navigation, so
+   server HTML is never shipped at opacity 0. Stagger rides nth-child. */
+@keyframes hyetra-slide {
   from {
     opacity: 0;
     transform: translateX(-24px);
@@ -135,27 +182,44 @@ h2 {
   }
 }
 
-.hyetra-enter > * {
-  animation: hyetra-slide-in 550ms cubic-bezier(0.19, 1, 0.22, 1) both;
+.hyetra-slide > * {
+  animation: hyetra-slide 550ms cubic-bezier(0.19, 1, 0.22, 1) backwards;
 }
-.hyetra-enter > *:nth-child(2) {
+.hyetra-slide > *:nth-child(2) {
   animation-delay: 70ms;
 }
-.hyetra-enter > *:nth-child(3) {
+.hyetra-slide > *:nth-child(3) {
   animation-delay: 140ms;
 }
-.hyetra-enter > *:nth-child(4) {
+.hyetra-slide > *:nth-child(4) {
   animation-delay: 210ms;
 }
-.hyetra-enter > *:nth-child(n + 5) {
+.hyetra-slide > *:nth-child(n + 5) {
   animation-delay: 280ms;
+}
+
+/* Route transition: the main area wipes in along the same diagonal as the hero split.
+   components/route-wipe.tsx adds .hyetra-wipe on client navigations only. */
+@keyframes hyetra-wipe {
+  from {
+    clip-path: polygon(0 0, 16% 0, 0 100%, 0 100%);
+  }
+  to {
+    clip-path: polygon(0 0, 116% 0, 100% 100%, 0 100%);
+  }
+}
+
+.hyetra-wipe {
+  animation: hyetra-wipe 550ms cubic-bezier(0.19, 1, 0.22, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  .hyetra-enter > * {
+  .hyetra-split,
+  .hyetra-slide > *,
+  .hyetra-wipe {
     animation: none;
   }
 }
