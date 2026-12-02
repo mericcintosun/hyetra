@@ -41,6 +41,10 @@ export function WalletStatus({ txPhase, signerLabel, signature, explorerUrl, err
   const [connectError, setConnectError] = useState("");
 
   // select() then connect() once the provider holds the chosen adapter (autoConnect is off).
+  // Click-only gate: `pending` is set in exactly one place, start(), which runs from the
+  // "Connect <wallet>" button's onClick. It starts as null, so this effect never connects on
+  // mount, and a wallet name the adapter restored from localStorage sets `wallet` but not
+  // `pending`, so a restored selection never connects either. It is cleared before connect().
   useEffect(() => {
     if (!pending || wallet?.adapter.name !== pending || connected || connecting) return;
     setPending(null);
@@ -144,7 +148,7 @@ export function WalletStatus({ txPhase, signerLabel, signature, explorerUrl, err
         <p className="break-all">
           Confirmed on devnet. Signature{" "}
           {explorerUrl ? (
-            <a href={explorerUrl} target="_blank" rel="noreferrer" className="font-semibold underline decoration-primary decoration-2 underline-offset-4">
+            <a href={explorerUrl} target="_blank" rel="noopener noreferrer" className="font-semibold underline decoration-primary decoration-2 underline-offset-4">
               {short(signature)}
             </a>
           ) : (
