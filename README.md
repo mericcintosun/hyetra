@@ -108,13 +108,13 @@ Written by `npm run proof` from real calls. Each block says when it ran, or why 
 **Ensemble** (Open-Meteo, Göreme, three days out, 5 mm line)
 
 <!-- PROOF:BEGIN ensemble -->
-Run 2026-12-02T11:10:25Z. Open-Meteo Ensemble (ecmwf_ifs025) for Göreme, Nevşehir, Türkiye (38.643, 34.829) on 2026-12-05: 51 members, 0 above 5 mm, share 0%, seed price 2.0%. Latency 255 ms.
+Run 2026-12-02T11:14:14Z. Open-Meteo Ensemble (ecmwf_ifs025) for Göreme, Nevşehir, Türkiye (38.643, 34.829) on 2026-12-05: 51 members, 0 above 5 mm, share 0%, seed price 2.0%. Latency 301 ms.
 <!-- PROOF:END ensemble -->
 
 **Devnet** (slot and pm-AMM program check)
 
 <!-- PROOF:BEGIN devnet -->
-Run 2026-12-02T11:10:25Z. Through public devnet: slot 528645088. pm-AMM program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y is executable. Latency 241 ms.
+Run 2026-12-02T11:14:15Z. Through public devnet: slot 528646044. pm-AMM program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y is executable. Latency 250 ms.
 <!-- PROOF:END devnet -->
 
 **Market** (one real pm-AMM open and a 5 USDC YES buy, signed by the devnet demo signer)
