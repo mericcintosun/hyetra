@@ -4,64 +4,115 @@ You are picking up a running Next.js 15 app. Read `IDENTITY.md`, then this file,
 
 ## Goal
 
-Phase 1 (walking skeleton, seams and the demo contract): make the whole 90 second demo path clickable on seed data behind seams that Phase 2 swaps for real behavior without touching page files. Seams: `DEMO.md`, the adapter (`lib/adapter.ts`), the API route stubs (`app/api/markets/*`), the seed script (`scripts/seed.mjs`), and the tokens and shell audit.
+Phase 2 (the real pm-AMM market behind the adapter): DEMO.md step 5 becomes real. `POST /api/markets/open` recounts the ensemble on the server and opens a pm-AMM market on Solana devnet through `@pm-amm/sdk` at that share; `POST /api/markets/[id]/buy` swaps USDC for YES; `/result/draft` shows the market address, both signatures and explorer links. Signed by a server-held devnet demo signer, labelled "Devnet demo signer". The fake adapter stays the default and the permanent fallback.
 
 ## Status
 
-Phase 1 written. All five slices are in place. Nothing was run by the agent (no shell); the build result is whatever the runner reports.
+Phase 2 written, all five slices. Nothing was built, tested or run against devnet by the agent; every runtime claim below is unverified until the runner reports.
 
-- Slice 1, typed core and seed: done. `RainMarket` and `MarketStatus` are declared only in `lib/types.ts` (with `OpenMarketInput`, `AdapterResult`, `OpenMarketResult`, `VenueShortcut`, `ApiResponse<T>`). Seed records moved to `lib/data/seed.json` (same 10 ids). `lib/data.ts` is a thin helper over `lib/data/seed.ts`.
-- Slice 2, adapter seam and API stubs: done. Server pages call `getAdapter()`. Client components get data as props and call actions through `fetch` (`postJson` in `lib/api.ts`).
-- Slice 3, shell: done. Title template, active nav with `aria-current="page"`, four `loading.tsx` files, empty states, error page with retry and a home link.
-- Slice 4, tokens and responsive: done. The hex audit was already clean; IDENTITY-named tokens and scale tokens were added to `@theme`. Wide elements wrapped in `overflow-x-auto`.
-- Slice 5, docs: done.
+- **The mechanism that went real: open plus buy** (`lib/adapter-real.ts`, `realAdapter.openMarket` and `realAdapter.buy`), only when `ADAPTER_MODE=real` and `DEMO_SIGNER_SECRET_KEY` is set (`lib/adapter-select.ts`).
+- **Still on fixtures:** `claim` (`realAdapter.claim` delegates to `fakeAdapter.claim`, result says simulated), resolve (settled state is read from `lib/data/seed.json`), and live market list decoding (`listMarkets` and `getMarket` return seed markets plus markets this server process opened, from a module scope map).
+- Slice 1, config, errors, schemas, env: done. `lib/config.ts`, `lib/errors.ts`, `lib/schemas.ts`, `lib/net.ts`, `.env.example`. Also `lib/market-math.ts` (browser-safe seed price and clamps, re-exported by config).
+- Slice 2, real adapter and selector: done, with the SDK shape unverified (see Decisions and Open questions).
+- Slice 3, routes with edge validation: done. All five routes return `{ error, hint }` on failure; open and buy call `.safeParse` before anything else.
+- Slice 4, core test: done. `tests/core.test.ts`, 19 tests, pure functions only.
+- Slice 5, live contract and proof: done. `.farm-live.json`, `scripts/proof.mjs`, PROOF markers in README.
 
-## Decisions
+### Env names in `.farm-live.json`
+
+- `requiredEnv`: `DEMO_SIGNER_SECRET_KEY`. Required because opening a market needs a funded signer: it pays the SOL fees, receives mUSDC from the pm-AMM faucet and provides the market liquidity. Phase 3 replaces it with wallet connect, where the organizer signs.
+- `optionalEnv`: `HELIUS_RPC_URL` (server only; the public devnet endpoint is the fallback).
+- The runner also sets `ADAPTER_MODE=real` on Vercel when it holds the key. It is not in `.farm-live.json` by design.
+- Before the run, a human funds the signer with about 0.5 devnet SOL (https://faucet.solana.com or the Helius dashboard faucet). mUSDC is requested automatically from `FAUCET_URL` when the balance is under 500.
+
+## Decisions (Phase 2)
+
+- **Server recounts the ensemble.** The open body is `{ lat, lon, date, thresholdMm, lossUsdc, placeName }` (no price). `lib/forecast-seed.ts` fetches Open-Meteo through `fetchJson` and turns the count into `{ share, seedPrice }` with `ensembleShare` (`lib/market-math.ts`). The route does this before calling either adapter, so the wow path has no branch that only real mode reaches.
+- **SDK behind narrow interfaces.** `@pm-amm/sdk` and `@anchor-lang/core` load with a dynamic `import()` inside `lib/adapter-real.ts` and are read through `SdkModuleLike`, `AnchorModuleLike` and `PmAmmClientLike`. Every assumed call is listed in the header comment of that file: `PmAmmClient.fromProvider(provider, programId, mint)`, `client.send.createMarket(args)`, `client.send.swap(args)`, optional `client.fetchMarket(market)` for the YES and NO mints. `types/vendor.d.ts` keeps the build green if the package ships no types. A missing method throws a typed `not_configured` error, never the old placeholder string.
+- **Custom seed first, swap-pulled fallback.** `createMarket` is called with `seedPrice` and `initialPrice` at the clamped share. If that throws (other than `not_configured`), a standard market is opened and `costToMovePrice` (`lib/pmamm.ts`) sizes the first swap that pulls 50% to the forecast. The result carries `seedMode: "custom" | "swap-pulled"`.
+- **Token accounts before swaps.** `ensureOutcomeAccounts` sends idempotent ATA instructions for the YES and NO mints (errors 3012 and 6007) when it can find the mints in the create result or through `fetchMarket`. If neither exposes them it logs `[core] token_accounts_skipped` and continues.
+- **No persistence.** On Vercel, open and buy may land on different instances, so the buy needs only the market address and the result page reads address and signatures from its query (`market`, `openSig`, `buySig`, `seedMode`, `src`), validated as base58 before linking.
+- **Error shape.** Failures are exactly `{ error, hint }` with `ErrorCode` from `lib/errors.ts`; success is `{ ok: true, data, mode, adapterNote }`. `postJson` throws `ApiCallError` with `code` and `hint`; `hedge-flow.tsx` and `result-actions.tsx` switch on `code`. Unknown errors become `upstream_error` with our own hint (`toApiError`), so provider text and stacks never reach a response.
+- **Bounded network.** `fetchJson` (Open-Meteo, faucet) and `boundedFetch` (passed to the web3.js `Connection` as its `fetch`) both use `HTTP_TIMEOUT_MS` (8 s) and exactly one retry, unrolled, no loop.
+- **One web3.js copy.** `package.json` `overrides` pins `@solana/web3.js` to the root range, and `next.config.ts` lists the SDK, Anchor, web3.js and spl-token in `serverExternalPackages` so the app and the SDK share one runtime module.
+- **Env.** `NEXT_PUBLIC_HELIUS_RPC_URL` is gone; no client file needed it. `HELIUS_RPC_URL` is server only. `lib/config.ts` reads every env key; `ADAPTER_MODE` is read there and consumed only by `lib/adapter-select.ts`. The one other `process.env` read is the build-time `NEXT_PUBLIC_BRAND_FILES` in `lib/brand-files.ts`, untouched from Phase 1.
+- **Labels.** The cover step says "Devnet demo signer" or "Sample data" from the `adapterMode` prop (`app/hedge/[step]/page.tsx` passes `adapter.mode`). The draft result line comes from `sourceLine(source, mode, adapterNote())` in `app/result/[id]/page.tsx`. Settlement and claim say "Seed data" and "Simulated".
+- **Logs.** Every core step prints one `[core] <step>` line with counts, ids or milliseconds: `forecast_seed`, `signer_ready`, `faucet`, `open_start`, `open_fallback`, `token_accounts`, `price_pull`, `open_done`, `buy_done`, `claim_fixture`, and `<call>_failed` with a numeric program error code only.
+
+## Decisions (Phase 1, kept)
 
 - **JSON seed.** Seed markets live in `lib/data/seed.json` so the plain Node script `scripts/seed.mjs` reads exactly the data the app renders, without a TS toolchain. `lib/data/seed.ts` types it (status is narrowed to `MarketStatus`, unknown values fall back to `open`).
-- **Adapter seam.** `lib/adapter.ts` defines `MarketAdapter` (`listMarkets`, `getMarket`, `openMarket`, `buy`, `claim`) plus a `mode`. `fakeAdapter` reads seed data and delegates to the three mocks in `lib/pmamm.ts`. `realAdapter` throws `real adapter lands in Phase 2`. `getAdapter()` returns real only when `ADAPTER_MODE=real`. Resolution has no verb yet: settled state is read from seed (`status`, `observedMm`), which matches DEMO.md step 6.
+- **Adapter seam.** `lib/adapter.ts` defines `MarketAdapter` (`listMarkets`, `getMarket`, `openMarket`, `buy`, `claim`) plus a `mode`, and `fakeAdapter`, which reads seed data and delegates to the three mocks in `lib/pmamm.ts`. Since Phase 2, `realAdapter` lives in `lib/adapter-real.ts` and `getAdapter()` in `lib/adapter-select.ts` (re-exported from `lib/adapter.ts`). Resolution has no verb yet: settled state is read from seed (`status`, `observedMm`), which matches DEMO.md step 6.
 - **Props from server.** `app/layout.tsx` passes `lastSettledId` to `SiteHeader`; `app/page.tsx` passes open markets to `RainGaugeStage`; `app/hedge/[step]/page.tsx` passes `venueShortcuts` (via `shortcutsFrom`) to `HedgeFlow`. No client component imports `lib/data.ts`. Server pages still import the pure helpers `GAP_ALERT`, `modelGap` and `shortcutsFrom` from `lib/data.ts`; those are not data reads.
 - **Header split.** `components/site-header.tsx` stays a server component holding the one `BrandMark`; the nav moved to the client child `components/header-nav.tsx` for `usePathname`.
 - **API ids.** `/api/markets/draft/buy` and `/api/markets/draft/claim` map the id `draft` to `null` (a market with no address yet). The claim panel posts the seed market id.
-- **API error status.** Success is 200. Unknown id on `GET /api/markets/[id]` returns a 404 envelope. Any thrown adapter error (for example the real adapter placeholder) returns a 500 `adapter_error` envelope. Validation and timeouts are Phase 2.
+- **API error status.** Superseded in Phase 2: failures are `{ error, hint }` with the status from `statusFor()` in `lib/errors.ts` (400, 502, 503, 504; unknown id on `GET /api/markets/[id]` is 404 with `invalid_input`).
 
 ## Failed attempts
 
-None.
+None in Phase 2. No error was hit twice, because nothing could be run; the SDK integration is written against assumptions, not against a failing build.
 
-## Files changed
+## Files changed (Phase 2)
 
 New:
-- `lib/types.ts`, `lib/data/seed.json`, `lib/data/seed.ts`, `lib/adapter.ts`, `lib/api.ts`
-- `scripts/seed.mjs`
-- `app/api/markets/route.ts`, `app/api/markets/[id]/route.ts`, `app/api/markets/open/route.ts`, `app/api/markets/[id]/buy/route.ts`, `app/api/markets/[id]/claim/route.ts`
-- `app/loading.tsx`, `app/hedge/[step]/loading.tsx`, `app/result/[id]/loading.tsx`, `app/about/loading.tsx`
-- `components/header-nav.tsx`, `components/loading-blocks.tsx`
-- `DEMO.md`, `CLAUDE.md`
+- `lib/config.ts`, `lib/errors.ts`, `lib/schemas.ts`, `lib/net.ts`, `lib/market-math.ts`, `lib/http.ts`, `lib/forecast-seed.ts`
+- `lib/adapter-real.ts`, `lib/adapter-select.ts`, `types/vendor.d.ts`
+- `tests/core.test.ts`, `scripts/proof.mjs`, `.farm-live.json`, `.farm-commits.json`
 
 Edited:
-- `lib/data.ts`, `lib/pmamm.ts` (types moved out and re-exported; math untouched), `package.json` (seed script)
-- `app/layout.tsx`, `app/page.tsx`, `app/hedge/[step]/page.tsx`, `app/result/[id]/page.tsx`, `app/about/page.tsx`, `app/error.tsx`, `app/globals.css`
-- `components/site-header.tsx`, `components/rain-gauge-stage.tsx`, `components/hedge-flow.tsx`, `components/result-actions.tsx`
-- `.env.example`, `README.md`, `HANDOFF.md`
+- `lib/adapter.ts` (interface, `fakeAdapter`, re-export of `getAdapter` and `adapterNote`; `notYet` and the old `realAdapter` removed)
+- `lib/types.ts` (`ResultSource`, `SeedMode`, `OpenMarketRequest`, `ForecastSeed`; `OpenMarketInput` now carries `seed`; results carry `source`, `explorerUrl`, `marketExplorerUrl`, `seedMode`; `ApiSuccess` and `ApiResponse`)
+- `lib/api.ts` (`ok` with `adapterNote`, `ApiCallError`, `postJson` surfaces `error` and `hint`; the old `fail` moved to `lib/errors.ts`)
+- `lib/pmamm.ts` (mocks return the new result shape with `source: "sample"`; new `costToMovePrice`; quote math untouched)
+- `lib/solana.ts` (config instead of env, bounded fetch, `explorerTxUrl`), `lib/weather.ts` (pure `ensembleTotals` parser shared with the server)
+- `app/api/markets/route.ts`, `app/api/markets/[id]/route.ts`, `app/api/markets/open/route.ts`, `app/api/markets/[id]/buy/route.ts`, `app/api/markets/[id]/claim/route.ts`
+- `app/hedge/[step]/page.tsx` (passes `adapterMode`), `app/result/[id]/page.tsx` (source line, market and signature links, seed data labels)
+- `components/hedge-flow.tsx`, `components/result-actions.tsx`
+- `package.json`, `next.config.ts`, `.env.example`, `README.md`, `DEMO.md`, `CLAUDE.md`, `HANDOFF.md`
 
 ## Commands run
 
-None, agent has no shell; runner ran build.
+None that touch the project: no npm, no build, no tests, no git. One accidental no-op `echo skip` went through the shell tool during the handoff edit; it read and wrote nothing.
 
 ## Open questions
 
-- **Unverified by the agent:** `npm run build`, `npm run seed` (and its twice-identical output), `anchor build`, the 375px walk. All need a shell.
-- **Banned word Grep:** the only hits for the banned vocabulary are the banned-word list itself in `CLAUDE.md` line 41 (required by the spec). No prose uses them.
-- **Nav item "Open markets"** (`components/header-nav.tsx`) links `/#markets`, which is an anchor on `/`, not a DEMO.md route. Kept because it was there before; it never shows as active.
-- **`modelGap`, `GAP_ALERT`, `shortcutsFrom`** are still imported from `@/lib/data` by three server pages (`app/page.tsx` line 8, `app/hedge/[step]/page.tsx` line 5, `app/result/[id]/page.tsx` line 9). They are pure helpers, not seed reads. Move them to a `lib/market-math.ts` in Phase 2 if the seed module should become adapter-only.
-- **Claim balance:** the claim panel starts at a fixed 112.40 USDC (`app/result/[id]/page.tsx`, `startBalance={112.4}`). Phase 2 reads the real USDC ATA before and after.
-- **New tokens in `@theme`** (`ground`, `ink`, `line`, `on-accent`, `chartreuse`, `gutter`, `section`, `poster`, `display`, `sharp`) are defined but not yet used by components; Phase 5 can adopt them.
-- No new dependency, page route or env variable beyond `ADAPTER_MODE` and `NEXT_PUBLIC_BRAND_FILES` was added.
+- **Unverified by the agent (runner's job):** `npm install`, `npm run build`, `npm test`, `npm run proof`, and any devnet transaction. The 19 tests in `tests/core.test.ts` were checked by reading only.
+- **SDK version to pin.** `@pm-amm/sdk` and `@anchor-lang/core` are `"latest"` in `package.json` because no version could be verified. Pin the SDK version after the first install (read it from `package-lock.json`).
+- **SDK shape.** The method names and argument keys in `lib/adapter-real.ts` (header comment, `sdkCall`, `swap`, `openMarket`) are assumptions from the kit description. If `npm run proof` or the first devnet click logs `[core] createMarket_failed` or a `not_configured` hint naming a missing method, reconcile that block with the installed types. Specific guesses: `createMarket` args `{ question, expiry, expiryTs, liquidity, seedPrice, initialPrice }`; `swap` args `{ market, side, direction, amountIn, minAmountOut }`; `fetchMarket(market)` returning `{ yesMint, noMint }`.
+- **Faucet body.** `ensureFunds` POSTs `{ wallet: <signer address> }` to `FAUCET_URL`. The request shape of the pm-AMM faucet was not verified.
+- **Slippage.** The YES buy sends `minAmountOut: 0`. A bound needs the on-chain price, which needs account decoding (later phase).
+- **`ADAPTER_MODE` appears in two files:** read from env in `lib/config.ts` (the only env reader, by rule) and consumed only in `lib/adapter-select.ts`.
+- **Schema of `RainMarket`:** unchanged. No new routes. `OpenMarketInput` changed shape (it is not `RainMarket`); the browser no longer sends a price.
+- **Opened markets on `/result/<address>`** only resolve on the server instance that opened them (module scope map). The demo path uses `/result/draft?...` with the address in the query, which works on any instance.
+- **Fake mode still calls Open-Meteo** on open (the server recount). If Open-Meteo is down, the fake open fails with `upstream_timeout` or `upstream_error` too.
+- **Nav item "Open markets"** (`components/header-nav.tsx`) links `/#markets`, an anchor on `/`. Kept from Phase 1.
+- **Claim balance** still starts at a fixed 112.40 USDC (`app/result/[id]/page.tsx`, `startBalance={112.4}`) and is labelled simulated.
+- **Theme tokens** added in Phase 1 are still unused by components.
+
+## Spec check (Phase 2, by reading files)
+
+Met:
+- Same interface: `lib/adapter-real.ts` line `export const realAdapter: MarketAdapter` implements all five methods; `lib/adapter-select.ts` `getAdapter()` defaults to `fakeAdapter`.
+- `adapter-real` is imported only in `lib/adapter-select.ts` (Grep over `app/`, `components/`, `lib/`).
+- `process.env` is read only in `lib/config.ts` (plus the Phase 1 `lib/brand-files.ts` build-time public name).
+- No `"use client"` file imports `lib/config.ts`, `lib/net.ts` or `lib/adapter-real.ts` (Grep of the six client files' imports).
+- Open and buy routes call `OpenMarketSchema.safeParse` and `BuySchema.safeParse` right after reading the body, before `getAdapter()`.
+- `.farm-live.json` names only `DEMO_SIGNER_SECRET_KEY` and `HELIUS_RPC_URL`, both read in `lib/config.ts` and documented in `.env.example`.
+- PROOF markers: README has BEGIN and END pairs for `ensemble`, `devnet`, `market`. `scripts/proof.mjs` writes "Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured." when the key is missing and ends with `process.exit(0)`.
+- Tripwire greps (dead hexes, banned keyframes, `backdrop-blur`, stagger vars) over `app/`, `components/`, `lib/`: zero hits. The only keyframe is `hyetra-slide-in`; the header holds one `BrandMark`.
+- Placeholder grep over README.md, SUBMISSION.md (absent) and docs/ (absent): zero hits.
+
+Not met or partly met:
+- Real open and buy are unproven: no devnet transaction has been sent by this code.
+- `realAdapter.listMarkets` does not decode chain accounts (out of scope; seed plus process map).
+- Wallet connect, tx lifecycle UX and per-step loading are Phase 3, as the spec says.
 
 ## Next best step
 
-Phase 2: verify `@pm-amm/sdk` (name, version, exports, program id) before adding it; fill `realAdapter` in `lib/adapter.ts`; add the wallet adapter (Phantom, Solflare) with a single `@solana/web3.js` copy; route reads and sends through Helius; add `npm run proof` for the resolver and registry `record_observation`. Pages should not need edits.
+1. Runner: `npm install`, `npm run build`; fix any `@pm-amm/sdk` mismatch in `lib/adapter-real.ts` only. Then `npm test` and, with the funded signer, `npm run proof`.
+2. Pin `@pm-amm/sdk` and `@anchor-lang/core` to the installed versions, then replace the narrow interfaces with the SDK's own types and delete `types/vendor.d.ts`.
+3. Phase 3 owns wallet connect (Phantom, Solflare, single `@solana/web3.js` copy) and the tx lifecycle UX; the demo signer then becomes the fallback for judges without a wallet.
+4. Later: resolver script, live market list decoding, real claim.
 
 ---
 
@@ -104,14 +155,14 @@ The flow state lives in the URL query (`venue, lat, lon, date, mm, loss`), so br
 - `lib/types.ts`: the only declaration of `RainMarket`, `MarketStatus`, `OpenMarketInput`, `AdapterResult`, `OpenMarketResult`, `VenueShortcut`, `ApiResponse<T>`.
 - `lib/data/seed.json`: 10 seed markets (8 open, 2 settled: Izmir 18.2 mm YES and London 1.4 mm NO). `lib/data/seed.ts` types it as `seedMarkets`.
 - `lib/data.ts`: helpers over the seed (`markets`, `getMarket`, `openMarkets`, `settledMarkets`, `GAP_ALERT`, `modelGap`, `venueShortcuts`, `shortcutsFrom`).
-- `lib/adapter.ts`: `MarketAdapter`, `fakeAdapter`, `realAdapter` (throws until Phase 2), `getAdapter()` (reads `ADAPTER_MODE`).
+- `lib/adapter.ts`: `MarketAdapter`, `fakeAdapter`, re-export of `getAdapter()`. `lib/adapter-select.ts`: mode choice. `lib/adapter-real.ts`: pm-AMM open and buy on devnet (server only).
 - `lib/api.ts`: `ok`, `fail` envelope builders and the client `postJson`.
 - `app/api/markets/*`: route handlers returning `ApiResponse` from `getAdapter()`.
 - `scripts/seed.mjs`: validates the seed and writes `fixtures/seed-state.json` deterministically.
 - `lib/flow.ts`: step list, URL state parse and serialize, `DEFAULT_L0 = 160`.
 - `lib/weather.ts`: **real** Open-Meteo calls: `searchPlaces`, `fetchEnsembleDay` (51 member ECMWF IFS 0.25, hourly precipitation summed per local day), `fetchObservedPrecip`, `gridCellKm`.
 - `lib/pmamm.ts`: **real** pm-AMM math (Gaussian invariant, `poolAtPrice`, `quoteBuyYes`, `costToCover`, `effectiveLiquidity` = L0·sqrt(days)). **Mocked actions:** `openForecastSeededMarket`, `buyYes`, `claimWinnings`, now called only by `fakeAdapter`.
-- `lib/solana.ts`: **real** web3.js reads through Helius when `NEXT_PUBLIC_HELIUS_RPC_URL` is set, public devnet otherwise.
+- `lib/solana.ts`: **real** web3.js reads through Helius when `HELIUS_RPC_URL` is set (server only), public devnet otherwise.
 - `components/rain-gauge-stage.tsx` + `components/rain-gauge-canvas.tsx`: the K6 3D object (markets come in as props).
 - `components/hedge-flow.tsx`: progress nav, the four step inputs, ensemble member bars, quote panel; open and buy via `fetch`.
 - `components/result-actions.tsx`: `ShareResult` and `ClaimPanel` (claim via `fetch`).
@@ -121,7 +172,7 @@ The flow state lives in the URL query (`venue, lat, lon, date, mm, loss`), so br
 - `contracts/`: Anchor settlement registry (`register_market`, `record_observation`).
 - Brand: `public/logo.svg`, `app/icon.svg`, `app/opengraph-image.tsx`, `public/illustrations/scene-1..3.svg`.
 
-**Not installed:** `@pm-amm/sdk`. Verify it first (Mission step 0).
+**Added in Phase 2 as `"latest"`:** `@pm-amm/sdk`, `@anchor-lang/core`. Pin after the first install.
 
 ### Kit K6 signature interactions
 

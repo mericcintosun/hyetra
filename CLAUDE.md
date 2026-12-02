@@ -8,6 +8,8 @@ Read `IDENTITY.md` first (it overrides taste), then `HANDOFF.md`, then `DEMO.md`
 npm run dev     # http://localhost:3000
 npm run build   # must stay green after every change
 npm run seed    # validates lib/data/seed.json, writes fixtures/seed-state.json (deterministic)
+npm test        # tsx --test tests/*.test.ts (pure functions, no network)
+npm run proof   # live ensemble, devnet and market proofs into README PROOF blocks, exits 0
 ```
 
 ## Architecture in one breath
@@ -18,9 +20,11 @@ Pages and API routes read markets and run actions through `getAdapter()` in `lib
 
 - Keep a single copy of `@solana/web3.js` in the tree. Wallet adapter packages pull their own; check `npm ls @solana/web3.js` after adding one.
 - The three.js Canvas loads only through `next/dynamic` with `ssr: false`, inside a client component, inside an error boundary with the SVG fallback.
-- `ADAPTER_MODE` defaults to fake. Anything other than `real` keeps the fake adapter. The real adapter throws until Phase 2 fills it.
+- `ADAPTER_MODE` defaults to fake. `real` without `DEMO_SIGNER_SECRET_KEY` also stays fake. Only `lib/adapter-select.ts` imports `lib/adapter-real.ts`.
+- `lib/config.ts` is the only `process.env` reader (plus the build-time `NEXT_PUBLIC_BRAND_FILES` in `lib/brand-files.ts`). Never import it, `lib/net.ts` or `lib/adapter-real.ts` from a `"use client"` file.
 - No resolver key on Vercel, ever. The resolver runs locally or in GitHub Actions.
-- `@pm-amm/sdk` is not installed. Never import it or name it as in use until it is verified and in `package.json`.
+- `@pm-amm/sdk` is server only and read through the narrow interfaces at the top of `lib/adapter-real.ts`. Browser code may import only `@pm-amm/sdk/math`.
+- API failures are `{ error, hint }` with an `ErrorCode` from `lib/errors.ts`; the UI switches on `error`.
 
 ## Never touch
 
