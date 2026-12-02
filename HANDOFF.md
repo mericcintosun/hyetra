@@ -2,6 +2,19 @@ REDEPLOY NEEDED: the Hyetra settlement registry (`contracts/programs/app`, crate
 
 # HANDOFF: Hyetra
 
+## QA round 1 (live crawl of https://hyetra.vercel.app, 2026-12-02)
+
+Note: the crawl hit the Phase 4 deploy (verified 10:13 UTC); Phase 5 was committed at 10:30 UTC. Some flagged copy (the hero "19 of 51 runs over 5 mm opens at 37%" sentence, the old footer) was already gone from source; the rest is fixed below.
+
+- **HTTP 500 on `/hedge/venue`, `/hedge/board`, `/result/alsancak-harbour-fair`, `/result/goreme-garden-wedding`.** Every failing route renders per request in the serverless function, while `/` and `/about` are prerendered. The bare "500 Internal Server Error." page (not our `error.tsx`) means the failure happened before any boundary: the module graph of the root layout and of every page statically imported `lib/adapter-real.ts` (through `lib/adapter-select.ts`), plus `lib/solana.ts` on the hedge and result pages, which load `@solana/web3.js`, `@solana/spl-token`, `@anchor-lang/core` and `@pm-amm/sdk` as server externals. Not reproducible here (no shell), so the fix removes the whole class: `lib/adapter-select.ts` loads `lib/adapter-real.ts` with a dynamic import and only in real mode (reads fall back to the seed records with a `console.warn` if it cannot load); link helpers moved to the pure `lib/explorer.ts`; `/result/[id]` and `/about` import `lib/solana.ts` lazily inside try/catch. `MarketAdapter.signerAddress()` is now async. New `app/global-error.tsx` replaces the bare platform 500 with the calm ErrorState if the root layout ever fails. If the re-crawl still shows 500, read the Vercel function log for `/hedge/venue`; the module named there is the next suspect.
+- **"Fell back to bundled data" copy.** Settlement really is sample data in this build (no resolver), so the notice stays, once per surface, in calm words: home settlement section, the result page header, `/about` trust intro. Duplicates removed from the footer, the `/about` Solana card and trust list, and the result page footer line. The result page no longer prints the raw Open-Meteo failure text; it logs a warn and says the stored total is shown.
+
+## QA: external findings
+
+- `proof market: Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured.` Configuration, not code: the deployment has no funded devnet demo signer, so the app runs the fake adapter and labels results "Sample data". Fix: set `DEMO_SIGNER_SECRET_KEY` (JSON array of 64 numbers, funded with about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel.
+- `proof traction: Not run in this build: no on-chain traction counter exists yet.` True and stays true until markets opened by the demo signer are indexed (Helius webhook on the pm-AMM program, or account decoding with the IDL). The proof line is accurate as written.
+- `bigint: Failed to load bindings, pure JS will be used`. A warning from the `bigint-buffer` dependency of `@solana/web3.js` when its optional native addon is not compiled; it falls back to pure JS and does not fail anything. Not fixable from app code.
+
 You are picking up a running Next.js 15 app. Read `IDENTITY.md`, then this file, then `CLAUDE.md` and `DEMO.md`. Keep `npm run build` green after every change.
 
 ## Goal (Phase 5)
