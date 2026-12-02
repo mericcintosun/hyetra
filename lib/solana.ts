@@ -3,8 +3,7 @@
 // All values come from lib/config.ts; this file never reads process.env.
 import { getAccount, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Connection, PublicKey, type ConnectionConfig } from "@solana/web3.js";
-import { MUSDC_DECIMALS, MUSDC_MINT, PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, SERVER_RPC_URL } from "@/lib/config";
-import { rpcLabel } from "@/lib/explorer";
+import { MUSDC_DECIMALS, MUSDC_MINT, SERVER_RPC_URL } from "@/lib/config";
 import { boundedFetch } from "@/lib/net";
 
 // Pages import the link helpers from lib/explorer.ts directly and load this file only
@@ -24,26 +23,8 @@ export function getConnection(): Connection {
   return shared;
 }
 
-export interface ChainPulse {
-  slot: number;
-  rpc: string;
-  pmAmmProgram: { id: string; executable: boolean } | null;
-  /** Hyetra settlement registry (contracts/), when NEXT_PUBLIC_PROGRAM_ID is set. */
-  registry: { id: string; executable: boolean } | null;
-}
-
-async function programStatus(id: string | undefined) {
-  if (!id) return null;
-  const info = await getConnection().getAccountInfo(new PublicKey(id));
-  return { id, executable: Boolean(info?.executable) };
-}
-
-/** One live read of devnet: current slot, and whether both programs are reachable. */
-export async function getChainPulse(): Promise<ChainPulse> {
-  const slot = await getConnection().getSlot();
-  const [pmAmmProgram, registry] = await Promise.all([programStatus(PMAMM_PROGRAM_ID), programStatus(REGISTRY_PROGRAM_ID)]);
-  return { slot, rpc: rpcLabel(), pmAmmProgram, registry };
-}
+// The devnet pulse is plain JSON-RPC in lib/chain-pulse.ts (no web3.js); re-exported here.
+export { getChainPulse, type ChainPulse } from "@/lib/chain-pulse";
 
 export interface MarketAccount {
   address: string;

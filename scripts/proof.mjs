@@ -54,7 +54,9 @@ async function loadCore() {
   return {
     config: await load("lib/config.ts"),
     forecast: await load("lib/forecast-seed.ts"),
-    solana: await load("lib/solana.ts"),
+    // lib/chain-pulse.ts is plain JSON-RPC, so the devnet proof does not load web3.js
+    // (and its bigint-buffer native addon). Only the market proof loads it, and only with a signer.
+    solana: await load("lib/chain-pulse.ts"),
     flow: await load("lib/flow.ts"),
     loadReal: () => load("lib/adapter-real.ts"),
   };

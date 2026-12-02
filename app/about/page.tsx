@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/state-blocks";
 import { PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, SOURCE_URL } from "@/lib/config";
 import { explorerUrl } from "@/lib/explorer";
-import type { ChainPulse } from "@/lib/solana";
+import type { ChainPulse } from "@/lib/chain-pulse";
 
 export const metadata: Metadata = { title: "Method: how Hyetra prices and settles rain" };
 export const revalidate = 60;
@@ -38,8 +38,8 @@ const pieces = [
 export default async function AboutPage() {
   let pulse: ChainPulse | null = null;
   try {
-    // Loaded lazily so the page renders even if web3.js cannot load in the function.
-    const { getChainPulse } = await import("@/lib/solana");
+    // Plain JSON-RPC (lib/chain-pulse.ts): this page never loads web3.js.
+    const { getChainPulse } = await import("@/lib/chain-pulse");
     pulse = await getChainPulse();
   } catch (e) {
     console.warn("[core] chain_pulse_failed", e instanceof Error ? e.message : "unknown");
