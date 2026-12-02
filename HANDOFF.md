@@ -1,12 +1,118 @@
+REDEPLOY NEEDED: the Hyetra settlement registry (`contracts/programs/app`, crate `app`) changed bytecode in Phase 4 (authority in the PDA seeds, two events, coordinate and date checks). It was never deployed, so the next `anchor keys sync && anchor build && anchor deploy --provider.cluster devnet` is the first deploy; then set `NEXT_PUBLIC_PROGRAM_ID` and update the registry line in `SECURITY.md`.
+
 # HANDOFF: Hyetra
 
 You are picking up a running Next.js 15 app. Read `IDENTITY.md`, then this file, then `CLAUDE.md` and `DEMO.md`. Keep `npm run build` green after every change.
 
-## Goal
+## Goal (Phase 4)
+
+Sponsor proof, second wow, responsive polish, security pass. DEMO step 5 visibly depends on both sponsor calls (pm-AMM open and buy, Helius priority fee line). New DEMO step 8, the model against market board at `/hedge/board`, runs on a real ensemble recount. Mobile nav, overflow, metadata, wallet, contract and web hygiene.
+
+## Status (Phase 4)
+
+All seven slices written by reading and editing files only. Nothing was installed, built, tested or run. Every runtime claim is unverified until the runner reports. One shell call was made by mistake (`wc -l tests/core.test.ts`, read only, no effect); everything else used Read, Write, Edit, Glob and Grep.
+
+- Slice 1, sponsor rows: done. pm-AMM audited (below). `lib/helius.ts` new, wired into `realAdapter.buy`. README bounty table, `DELIVERY.md`.
+- Slice 2, market board (DEMO step 8): done. `/hedge/board` under the existing `app/hedge/[step]/page.tsx`, `components/market-board.tsx`.
+- Slice 3, responsive: done. Mobile disclosure nav, copy controls for long strings, 44 px touch targets.
+- Slice 4, landing and metadata: done. Hero names Hyetra, the organizer and what shipped; Open Graph and Twitter metadata; OG image text.
+- Slice 5, wallet hygiene: done. Connect is click-only (documented gate), plain-language buy line, program id with copy and explorer link, footer About and Security block.
+- Slice 6, registry re-audit: done, bytecode changed (see the top line).
+- Slice 7, web sweep and `SECURITY.md`: done.
+
+## Decisions (Phase 4)
+
+- **pm-AMM audit.** `@pm-amm/sdk` is imported with a dynamic `import("@pm-amm/sdk")` in `loadCtx` (`lib/adapter-real.ts`, around line 140) and called at real call sites: `Client.fromProvider` (same function), `sdkCall(c, "createMarket", ...)` in `realAdapter.openMarket`, `sdkCall(c, "swap", ...)` in `swap()` used by `realAdapter.buy`, `sdkCall(c, "claimWinnings", ...)` in `realAdapter.claim`. `@solana/web3.js` is imported at the top of the same file and used for `Transaction`, `ComputeBudgetProgram`, `sendRawTransaction`. `lib/pmamm.ts` does not import the SDK (our own quote math); README and `/about` now say so. Copy that claimed on-chain settlement was corrected in README ("Solana" bullet) and `app/about/page.tsx` ("Solana" card, trust list).
+- **Depth tests.** Deleting `lib/adapter-real.ts` breaks DEMO step 5: `lib/adapter-select.ts` imports `realAdapter` from it, so the build fails; with the import removed, `getAdapter()` returns `fakeAdapter` and the cover step and `/result/draft` say "Sample data". Deleting `lib/helius.ts` breaks the step 5 result line and the RPC label: `lib/adapter-real.ts` imports `getPriorityFeeEstimate` and `rpcInUse` from it (fee and `rpc` on the buy result), and `app/result/[id]/page.tsx` imports `feeFromQuery`, `priorityFeeLine` and `rpcInUse` for the "Priority fee ... (Helius)" or "Public devnet RPC, no priority fee estimate" line.
+- **Helius wiring.** `getPriorityFeeEstimate([PMAMM_PROGRAM_ID, market])` runs before the buy. It goes through `fetchJson` in `lib/net.ts`, which is the repo's timeout and one-retry wrapper; the spec named `lib/http.ts`, but that file holds the route helpers (`errorJson`, `readBody`), so `lib/net.ts` is the honest match. The response is checked by `PriorityFeeResponseSchema` (zod) and errors are `CoreError` codes from `lib/errors.ts`. The estimate is cached 60 s per account key set (`PRIORITY_FEE_CACHE_TTL_MS`). A compute unit price instruction is prepended to the YES and NO token account transaction that `ensureOutcomeAccounts` builds itself, and handed to `send.swap` as `preInstructions` plus `computeUnitPriceMicroLamports`. Whether the SDK's swap honours those two args is unverified (listed in the file header); if it ignores them, the swap goes out unchanged. The buy result carries `priorityFeeMicroLamports` and `rpc` (`BuyResult` in `lib/types.ts`, `BuyResultSchema` in `lib/schemas.ts`, checked in the buy route before the response). The values reach `/result/draft` as `fee` and `rpc` query params.
+- **No two bounties share a seat.** Portfolio: `1st Place` (main track), `Best use of the pm-AMM by PREDICT Spark` (sponsor bounty), `Free Helius RPC for All Hackathon Participants` (the `rpc` seat).
+- **Dropped: OrbitFlare, "Free RPC for All Hackathon Participants".** expectedValueUsd: null. It takes the same `rpc` seat as Helius, and Helius is already wired into step 5 (`lib/helius.ts`), so a second RPC provider would be a decorative row. Shortest path to restore: none advised; it would need a second provider behind `SERVER_RPC_URL`.
+- **Second wow selection.** Of the features not shipped yet: the resolver script needs an authority key (not allowed on Vercel, outside this phase); live pm-AMM account decoding needs the IDL (outside this phase); the model against market board is the most visible per hour and needs no new seat, provider, dependency or env. Chosen: the board, as the slug `board` under `/hedge/[step]` (no new top-level route).
+- **Board data path.** `BoardData` in `app/hedge/[step]/page.tsx`: `getAdapter().listMarkets()` for the price, `fetchForecastSeed` per open market (server cache 10 minutes, so reloads skip Open-Meteo), `boardRow` and `gapBadge` in `lib/data.ts` on top of `modelGap` and `GAP_ALERT`. A failed recount keeps the seed `modelNow` and the card says "Seed forecast". The page reads `searchParams` before the board branch so `/hedge/board` renders per request instead of once at build.
+- **Progress indicator.** `FlowProgress` (exported from `components/hedge-flow.tsx`) shows the four steps plus a separate "Market board" stop, on every step and on the board.
+- **Header nav.** The dead "Open markets" link (`/#markets`) is gone. "Market board" points at `/hedge/board`. Below `md` a "Menu" button (`aria-expanded`, `aria-controls`, `md:hidden`) opens a panel with all four routes (Price a hedge, Market board, Last settlement, Method); above `md` the inline nav stays.
+- **Touch targets.** The `sm` button size is now `h-11` in `components/ui/button.tsx`, so every button is at least 44 px. Inputs were already `h-14`.
+- **Long strings.** New `CopyValue` in `components/result-actions.tsx`: truncated below `md` with the full value in `title`, `break-all` from `md`, a copy button and an explorer link. Used for the market address, both signatures, the Open-Meteo URL and the pm-AMM program id on `/result/[id]`, and the program id on the cover step.
+- **Wallet connect gate.** `components/wallet-status.tsx`: the effect that calls `connect()` runs only when `pending` is set, and `pending` is set only in `start()`, the "Connect <wallet>" onClick. On mount it is null; a wallet name restored from localStorage sets `wallet` but never `pending`. Comment added above the effect. `autoConnect={false}` kept in `components/wallet-provider.tsx`.
+- **Signing grep.** `connect(`: only the gated effect. `signTransaction` and `signAllTransactions` appear only in `lib/adapter-real.ts` as the server-side keypair wallet handed to the Anchor provider (the demo signer), never a browser wallet. `requestAccounts`, `signMessage`, `eth_sign`, `personal_sign`, approve or delegate calls: zero hits in `app/`, `components/`, `lib/`.
+- **Registry fixes (Anchor).** Access control: `register_market` is open by design (any signer becomes the record's authority) and now says so; the authority key was added to the PDA seeds so a stranger's record cannot take the resolver's address (before this, a stranger could register a pm-AMM market first and block the real registration). `record_observation` keeps `has_one = authority` with a `Signer`, and the seeds now include the authority too. Events: `MarketRegistered` and `ObservationRecorded` (with the hash and `Clock::get()?.slot`) added; the slot was not stored before. Replay: a second `record_observation` already failed on `AlreadySettled`; the check moved into the pure `check_not_settled`. New input checks: coordinates in range and a YYYYMMDD date (`check_registration`). Tests in `#[cfg(test)]`: `check_not_settled_blocks_a_second_observation`, `check_registration_rejects_bad_coordinates`, `check_registration_rejects_bad_date`, `check_registration_keeps_probability_and_threshold_rules`, `rained_is_strictly_above_the_line`, `authority_seed_gives_each_signer_its_own_record`. `declare_id!` stays the System Program placeholder: `anchor keys sync` is the human's step and `NEXT_PUBLIC_PROGRAM_ID` carries the id.
+- **Token flow answers (registry).** Measured deposit deltas: not applicable, the program takes no deposits (no token CPI, no `transfer`, no `invoke`). Withdraw access: not applicable, nothing can be withdrawn; no instruction moves lamports or tokens out of any account. Caller-supplied `from`: not applicable, there is no transfer source argument; the only lamports that move are the rent of one fixed-size `VenueMarket` account (`space = 8 + VenueMarket::SIZE`), paid by the signing `authority` through Anchor `init`. All three are proven by `contracts/programs/app/src/lib.rs`, which imports only `anchor_lang::prelude::*` and has two instructions.
+- **Ask-first answers (defaults taken).** New dependencies: none. New env: `HELIUS_PRIORITY_FEE_LEVEL` only (optional, server-only, in `lib/config.ts` and `.env.example`). New routes: none (board is a slug of `/hedge/[step]`). Schema: `RainMarket` unchanged; `BuyResult` extends `AdapterResult` with two optional fields. `.farm-live.json` unchanged.
+
+## Failed attempts (Phase 4)
+
+None. No error was hit twice, because nothing could be run.
+
+## Web hygiene sweep (Phase 4, greps over `app/`, `components/`, `lib/`)
+
+- Secrets: `sk-|PRIVATE_KEY|SECRET_KEY|HELIUS_RPC_URL|64 hex|long base64` finds `DEMO_SIGNER_SECRET_KEY` and `HELIUS_RPC_URL` only in `lib/config.ts`, `lib/adapter-real.ts`, `lib/adapter-select.ts` and comments in `lib/helius.ts` and `lib/solana.ts`, all server only. No `"use client"` file imports `lib/config.ts`, `lib/helius.ts`, `lib/net.ts` or `lib/adapter-real.ts` (client files: `components/{wallet-status,hedge-flow,header-nav,market-board,result-actions,wallet-provider,state-blocks,rain-gauge-stage,rain-gauge-canvas}.tsx` and the four `error.tsx`; `market-board.tsx` imports only the `BoardRow` type from `lib/data.ts`). `NEXT_PUBLIC_PMAMM_PROGRAM_ID`, `NEXT_PUBLIC_PROGRAM_ID`, `NEXT_PUBLIC_BRAND_FILES` are public by nature (program ids, image names).
+- Helius URL redaction: `lib/helius.ts` passes `SERVER_RPC_URL` only to `fetchJson`, whose hints name the label "Helius priority fee API" and never the URL; the failure log prints only the error code. `lib/solana.ts` hands the URL to `Connection`; any web3.js error from it is caught in callers (`getChainPulse` callers, `readUsdcBalance`, `sdkCall`) and replaced by our own hint through `toApiError`, so the URL does not reach a response body.
+- Links: every `target="_blank"` carries `rel="noopener noreferrer"` (fixed in `components/hedge-flow.tsx` and `components/wallet-status.tsx`; new ones in `components/result-actions.tsx` and `app/layout.tsx`).
+- Mixed content: `http://` appears once, the SVG namespace in `app/icon.svg` (not a request). `next.config.ts` has none.
+- Forms and fetch: no `<form>`. `fetch` in `lib/api.ts` posts to `/api/markets/*`; `lib/weather.ts` calls Open-Meteo; `lib/net.ts` calls the pm-AMM faucet, Open-Meteo, Helius and the Solana RPC. All four third parties are named on `/about` ("Services this app calls").
+- `process.env`: `lib/config.ts` and the build-time `lib/brand-files.ts` only; every key is in `.env.example`.
+- `useSearchParams`: zero uses. Runtime file writes: zero.
+- Console: zero `console.` in `app/` and `components/`; the `[core]` logs in `lib/` are server-side step logs.
+
+## Note for the builder's demo video
+
+A fresh domain such as hyetra.vercel.app can trigger a wallet scanner warning (Phantom, Blowfish style) that no code change can remove; it is expected to persist until the domain has a history. The builder's recording must show the full wallet flow (connect after the click, no signature request, the buy signed by the devnet demo signer, the result page with the Helius line) so judges can score it without connecting a wallet cold.
+
+## Files changed (Phase 4)
+
+New: `lib/helius.ts`, `components/market-board.tsx`, `DELIVERY.md`, `SECURITY.md`.
+
+Edited: `lib/config.ts`, `lib/types.ts`, `lib/schemas.ts`, `lib/adapter.ts`, `lib/adapter-real.ts`, `lib/data.ts`, `lib/flow.ts`, `app/api/markets/[id]/buy/route.ts`, `app/hedge/[step]/page.tsx`, `app/result/[id]/page.tsx`, `app/about/page.tsx`, `app/page.tsx`, `app/layout.tsx`, `app/opengraph-image.tsx`, `components/hedge-flow.tsx`, `components/result-actions.tsx`, `components/header-nav.tsx`, `components/loading-blocks.tsx`, `components/wallet-status.tsx`, `components/ui/button.tsx`, `contracts/programs/app/src/lib.rs`, `contracts/README.md`, `tests/core.test.ts` (12 new tests), `.env.example`, `README.md`, `DEMO.md`, `HANDOFF.md`, `.farm-commits.json`.
+
+## Commands run (Phase 4)
+
+None by the agent apart from the accidental read-only `wc -l`. The runner must run: `npm install`, `npm run build`, `npm test`, `npm run proof`, then `cd contracts/programs/app && cargo test` (or `anchor test` once a validator is available), then the Vercel redeploy and the DEMO.md walk of steps 1 to 8 at 360, 768 and 1280 px.
+
+## Open questions (Phase 4)
+
+- **Swap priority fee args are unverified** (severity low). `send.swap` receives `preInstructions` and `computeUnitPriceMicroLamports`; if the installed SDK ignores both, only the token account transaction carries the Helius price. Shortest fix: read the SDK swap signature after install and, if it offers an instruction builder, build the swap transaction in `lib/adapter-real.ts` with the price instruction first.
+- **The token account transaction is skipped** when neither the create result nor `fetchMarket` exposes the YES and NO mints (`token_accounts_skipped`). Then the fee rides only on the swap args above. The result line still prints the estimate the buy requested.
+- **Registry not deployed** (severity medium for the bounty story, none for the demo). The app never calls it. Shortest path: the redeploy line at the top.
+- **Registry authority** is per record, not global (severity low). Readers must derive the PDA with the resolver key they trust. A global admin config would need a third instruction and an init race fix; out of scope.
+- **OG and Twitter image.** `app/opengraph-image.tsx` is the only image file; Next fills `og:image` from it and should carry it into `twitter:image`. If view-source shows no `twitter:image`, add `app/twitter-image.tsx` re-exporting the same component.
+- **The pm-AMM program id literal** also appears in `tests/core.test.ts:185` as a sample base58 for `MarketIdSchema` (pre-existing), in README, `.env.example` and `SECURITY.md` (all docs). App code reads it only from `lib/config.ts`.
+- **Wallet scanner warning** on a fresh domain is expected to persist (see the video note).
+- Unchanged from Phase 3: `claim_real` unverified, SDK pin still `"latest"`, browser signing not built.
+
+## Spec check (Phase 4, by reading files)
+
+Met:
+- `lib/helius.ts` exists; imported in `lib/adapter-real.ts` (`import { getPriorityFeeEstimate, rpcInUse } from "@/lib/helius"`) and called in `realAdapter.buy`; uses `fetchJson` from `lib/net.ts`; reads `HELIUS_ENABLED`, `HELIUS_PRIORITY_FEE_LEVEL`, `SERVER_RPC_URL` from `lib/config.ts` only. `.env.example` lists `HELIUS_PRIORITY_FEE_LEVEL=Medium`.
+- README "Bounties" table with Bounty, Prize, Slots, Required tech, Code file, DEMO step; Bounty and Prize cells copied from the spec; both qualification quotes and the automatic `1st Place` line under it.
+- `DELIVERY.md`: three sections with headings byte identical to the matrix, `entryMode:`, `action:`, `watch:` (1, 5, 5, all rows of DEMO.md), deadline Tuesday 8 December 2026, 4:00pm ET, and "Before submitting".
+- DEMO.md rows 1 to 8, row 8 is `/hedge/board`. `app/hedge/[step]/page.tsx` handles `board` (`BOARD_SLUG`, `isHedgeRoute`) with `BoardSkeleton` (Suspense), `ErrorState` with "Load the board again" and `EmptyState` linking `/hedge/venue` (`components/market-board.tsx`). Header nav, home page (hero and "Open markets") and `/result/[id]` link `/hedge/board`.
+- `components/header-nav.tsx` has `md:hidden`, `aria-expanded`, `aria-controls` and all four routes. Fixed widths: `min-w-[16rem]` (256 px) in `MemberBars`, otherwise only percentages and `max-w-*`. Long strings: `CopyValue` (title, break-all, copy), footer ids `break-all` with `title`. Buttons `h-11` or taller, nav and footer links `min-h-11`.
+- `app/page.tsx` hero names Hyetra, the organizer, real Open-Meteo counts, a devnet pm-AMM market and seed-backed settlement, links `/hedge/venue`; every href resolves (`/hedge/venue`, `/hedge/board`, `/hedge/<step>`, `/result/<seed id>`). `app/layout.tsx`: title default "Hyetra: rain cover, priced by forecast", template `%s | Hyetra`, description about 137 characters, `openGraph` with title, description, siteName, url, `twitter.card: "summary_large_image"`, `metadataBase` kept. `app/opengraph-image.tsx` is 1200x630, token hexes only, renders "Hyetra" and "Rain cover, priced by forecast." `app/icon.svg` is a file convention picked up by Next.
+- Every `EmptyState` on the demo path says what appears and how to trigger it (home, venue search, ensemble, result draft, not-found, about, board).
+- Wallet items above; plain-language line above the buy button (`data-testid="buy-plain-line"` in `components/hedge-flow.tsx`) uses the live quote and the opened market address when there is one; footer About and Security block in `app/layout.tsx` reads ids from `lib/config.ts`.
+- `SECURITY.md` four sections; the pm-AMM id matches `lib/config.ts` `KIT_PMAMM_PROGRAM_ID` and README; registry "not deployed yet" matches README (no id there).
+- Tripwire greps over `app/`, `components/`, `lib/`: dead hexes zero; banned keyframes zero; one `@keyframes`, `hyetra-slide-in`; `backdrop-blur`, `--delay`, `--d:` zero; one `<BrandMark` (`components/site-header.tsx:13`); hex values only in `app/globals.css` and `app/opengraph-image.tsx`.
+- Em dash, en dash, spaced double hyphen and banned words: zero across the repo outside `node_modules`, except the rules list in `CLAUDE.md:46`.
+
+Not met or unverified:
+- Build, tests (12 new TS tests, 6 new Rust tests), proof, devnet calls and the Helius call are unverified.
+- Whether the SDK swap honours the priority fee args (above).
+- Commit 7 of the plan (`sec(web)`) has no separate entry in `.farm-commits.json`: its only code changes (two `rel` values) are in files already listed in commits 2 and 5, and the sweep results are documented here with commit 8.
+- Responsive behaviour at 360, 768 and 1280 px was checked by reading classes, not in a browser.
+
+## Next best step
+
+Phase 5, the frontend pass: K6 signatures 2 and 3 (the gauge in the `/hedge/*` preview driven by the fetched totals, and the step-linked camera move), then the runner's checklist above, then browser signing and the resolver script.
+
+---
+
+# Phase 3 history
+
+## Goal (Phase 3)
 
 Phase 3 (demo path end to end with real data): every DEMO.md step 1 to 7 has a real adapter path and a fallback branch in the same file. Claim (step 7) is real for a resolved on-chain market address and labelled simulated otherwise. Every demo route has a Skeleton, an ErrorState with retry and an EmptyState with a call to action. Open, buy and claim are idempotent and their buttons are disabled by pending state. A wallet state machine shows the transaction lifecycle.
 
-## Status
+## Status (Phase 3)
 
 All five slices written. Nothing was installed, built, tested or run by the agent (no shell in this phase). Every runtime claim is unverified until the runner reports.
 
@@ -96,7 +202,7 @@ Not met or unverified:
 - `wrong-network` will rarely render with Phantom or Solflare, since both list devnet among their chains.
 - Timing goals (under 5 s to the open click, under 10 s with the open on chain) are not measured.
 
-## Next best step
+## Next best step (Phase 3)
 
 1. Runner: `npm install`, `npm run build`, `npm test`, `npm run demo:reset`, then the DEMO.md walk three times with Göreme, Izmir and London in real mode.
 2. Reconcile `claimWinnings` and the market account flags with the installed `@pm-amm/sdk` types, then pin the SDK.
