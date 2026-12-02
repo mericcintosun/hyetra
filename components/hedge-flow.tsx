@@ -11,7 +11,7 @@ import { EmptyState, ErrorState } from "@/components/state-blocks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { WalletStatus } from "@/components/wallet-status";
+import { WalletSlot as WalletStatus } from "@/components/wallet-slot";
 import { ApiCallError, attemptKey, clearAttemptKey, postJson } from "@/lib/api";
 import type { ErrorCode } from "@/lib/errors";
 import { BOARD_SLUG, DEFAULT_L0, FLOW_STEPS, flowQuery, type FlowState, type HedgeRouteSlug, type StepSlug } from "@/lib/flow";

@@ -3,10 +3,8 @@ import { Manrope, Unbounded } from "next/font/google";
 import Link from "next/link";
 import { RouteWipe } from "@/components/route-wipe";
 import { SiteHeader } from "@/components/site-header";
-import { HyetraWalletProvider } from "@/components/wallet-provider";
 import { getAdapter } from "@/lib/adapter";
 import { SOURCE_URL } from "@/lib/config";
-import { PUBLIC_DEVNET_ENDPOINT } from "@/lib/wallet-state";
 import "./globals.css";
 
 const HACKATHON_URL = "https://hackathons.solana.com/hackathons/perps-and-prediction-markets";
@@ -53,11 +51,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={`${unbounded.variable} ${manrope.variable}`}>
       <body className="min-h-screen antialiased">
         <SiteHeader lastSettledId={lastSettledId} />
-        <HyetraWalletProvider endpoint={PUBLIC_DEVNET_ENDPOINT}>
-          <main>
-            <RouteWipe>{children}</RouteWipe>
-          </main>
-        </HyetraWalletProvider>
+        {/* No wallet provider here: it would load @solana/web3.js into every server render.
+            The wallet box carries its own provider and loads in the browser (components/wallet-slot.tsx). */}
+        <main>
+          <RouteWipe>{children}</RouteWipe>
+        </main>
         <footer className="mt-32 border-t border-border">
           <div className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center md:justify-between">
             <p className="text-sm text-muted-foreground">Hyetra runs on Solana devnet with Open-Meteo forecasts. It is a market, not insurance.</p>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { WalletStatus } from "@/components/wallet-status";
+import { WalletSlot as WalletStatus } from "@/components/wallet-slot";
 import { ApiCallError, attemptKey, clearAttemptKey, postJson } from "@/lib/api";
 import type { ErrorCode } from "@/lib/errors";
 import type { AdapterResult } from "@/lib/types";
@@ -111,7 +111,7 @@ export function ClaimPanel({
   marketId: string;
   payout: number;
   startBalance: number;
-  /** "Devnet demo signer balance" when read from chain, "Sample data" otherwise. */
+  /** "Devnet demo signer balance" when read from chain, "Example organizer balance" otherwise. */
   balanceLabel: string;
   adapterMode: "fake" | "real";
 }) {
@@ -136,7 +136,7 @@ export function ClaimPanel({
         setLabel("Devnet demo signer balance, read after the claim");
       } else {
         setBalance(startBalance + payout);
-        setLabel(`Simulated: ${balanceLabel === "Sample data" ? "sample balance" : "the payout is added on screen, not on chain"}`);
+        setLabel(`Simulated: ${balanceLabel === "Example organizer balance" ? "example balance" : "the payout is added on screen, not on chain"}`);
       }
       setNote(r.source === "sample" && !/simulated/i.test(r.note) ? `Simulated. ${r.note}` : r.note);
       setTxPhase("confirmed");
