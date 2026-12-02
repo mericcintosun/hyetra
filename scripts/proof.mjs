@@ -5,6 +5,7 @@
 //   ensemble  a real Open-Meteo Ensemble request for a fixed venue (Göreme) three days out
 //   devnet    the current slot and whether the pm-AMM program id is executable
 //   market    one real pm-AMM open plus a 5 USDC YES buy, only when DEMO_SIGNER_SECRET_KEY is set
+//   traction  on-chain users, trades and volume; not measurable in this build, so it says why
 //
 // Usage: npm run proof (after npm install). Finishes in under 2 minutes and always exits 0.
 // The TypeScript core is loaded through tsx, so the proof runs the same code as the app,
@@ -167,8 +168,13 @@ async function main() {
     }
   }
 
+  // Traction (pm-AMM bounty): users, trades, volume and fees need live market account
+  // decoding, which is not built. Nothing is measured, so the block says so instead of a number.
+  results.traction =
+    "Not run in this build: no on-chain traction counter exists yet (markets opened by the demo signer are not indexed, and live pm-AMM account decoding is not built).";
+
   writeBlocks(results);
-  for (const name of ["ensemble", "devnet", "market"]) console.log(`proof ${name}: ${results[name]}`);
+  for (const name of ["ensemble", "devnet", "market", "traction"]) console.log(`proof ${name}: ${results[name]}`);
 }
 
 main()

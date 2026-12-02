@@ -4,6 +4,109 @@ REDEPLOY NEEDED: the Hyetra settlement registry (`contracts/programs/app`, crate
 
 You are picking up a running Next.js 15 app. Read `IDENTITY.md`, then this file, then `CLAUDE.md` and `DEMO.md`. Keep `npm run build` green after every change.
 
+## Goal (Phase 5)
+
+Frontend pass, diagonal scene and submission package: the 90 second DEMO path looks like a funded product on first sight, with an L7 poster first screen, K6 signature interactions 2 and 3, M2 entrance plus a diagonal route wipe, five scene slots, and README, SUBMISSION.md and DELIVERY.md ready to paste.
+
+## Status (Phase 5)
+
+Written with Read, Write, Edit, Glob and Grep only. Nothing was installed, built, tested, run or viewed in a browser by the agent. Every runtime and visual claim below is unverified until the runner reports `npm install`, `npm run build`, `npm test` and the human compares the live site with the BEFORE shots.
+
+- Slice A, structure: done. One CTA hero, one-liner, footer reduced to a sentence and four links, Security section on `/about#security`, Button primitive in the mobile menu, heading scale (`lg:text-poster`, `sm:text-display`), result stat tiles turned into a definition list, board numbers inside sentences.
+- Slice B1, motion: done. `hyetra-slide` (M2) applied by `components/entrance.tsx` after mount on client navigations only; `hyetra-angle` eases the hero diagonal on load; `hyetra-wipe` wipes the main area along the diagonal on client navigations (`components/route-wipe.tsx`); all three off under reduced motion.
+- Slice B2, kit: done in code. Interaction 1 kept and given Turn left, Turn right, Reset view buttons; interaction 2 in the hedge step preview and on result pages (`GaugeFocus`); interaction 3 in `components/gauge-camera.tsx`.
+- Slice B3, scene slots: done. scene-2 redrawn near square (800 x 760), scene-4 (1200 x 500) and scene-5 (720 x 720) new.
+- Slice B4, simplification: done. Problem detail, open markets list, board reading notes, `/about` method cards and trust list fold behind one-line `details` (`.hyetra-fold`).
+- Slice C, package: done. README rewritten, SUBMISSION.md new, DELIVERY.md trimmed, `docs/SCREENSHOTS.md` new, traction PROOF block added to `scripts/proof.mjs`, README and SUBMISSION.md.
+
+## Decisions (Phase 5)
+
+- **Entrance without hidden server HTML.** The old `.hyetra-enter` played a CSS animation from opacity 0 on first paint. Now `Entrance` adds `.hyetra-slide` in a layout effect only when `markHydrated()` has run, which `RouteWipe` calls after the first page hydrates (React runs child effects before parent effects, so the first page is never animated). Server HTML is always visible and in place; the slide plays on client navigations.
+- **Three keyframes.** The spec names M2 plus the diagonal ease; the route wipe along the diagonal needs its own clip-path keyframe (`hyetra-wipe`). All three are `hyetra-` prefixed and disabled under reduced motion. No IDENTITY axis changed, so no Amendments line was added.
+- **The L7 split** is a full-bleed `.hyetra-split` layer (`clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%)`) behind the hero from lg up. The copy column is 46% wide and the gauge column fills the rest; the seam the eye sees is the clip-path, not a grid. Below lg the gauge block stacks under the copy with `.hyetra-stack-cut`.
+- **Gauge materials.** Base, water, ticks and ring markers use `meshBasicMaterial` so they render the exact token colors; only the glass tube and the funnel take light (GROUND and ACCENT lights). On the chartreuse block the water is INK; on white or SURFACE it is ACCENT.
+- **Camera across routes.** `HedgeFlow` remounts per step (keyed by query), so a camera move needs a starting point: `usePreviousView` reads the last viewpoint from `sessionStorage` (`hyetra:gauge-view`) and `CameraRig` starts there and eases to the step's viewpoint (venue and date overview; threshold, cover and results close).
+- **Footer security block** moved to `/about#security` (chain, pm-AMM program with copy and explorer link, registry status, wallet line, source). The footer links to it as "Security".
+- **CLAUDE.md says never touch `public/`**; this phase's spec asks for `public/illustrations/scene-2.svg`, `scene-4.svg` and `scene-5.svg`, so those three files were written. Nothing else under `public/` changed (`public/__farm.txt` untouched).
+- **No LICENSE file exists** in the repo, so README names no license. Add one (for example MIT) if the repo should be reusable.
+- **Ask-first answers.** New dependencies: none. New env variables: none. New routes: none. `.env.example` already lists every key read in `lib/config.ts` and `lib/brand-files.ts`; `.farm-live.json` unchanged.
+
+## SVG fallback slots (Phase 5)
+
+`public/brand/` holds no rasters, so every slot renders its SVG from `public/illustrations/`:
+
+| Slot | Route | Placed in | Size |
+| --- | --- | --- | --- |
+| scene-1 | `/` (gauge stand-in while loading, without WebGL, or after a WebGL error; also inside `GaugeFocus` on `/hedge/*` and `/result/*`) | `components/rain-gauge-stage.tsx` (`GaugeFallback`) | 960 x 640 |
+| scene-2 | `/hedge/venue` and the problem section of `/` | `components/hedge-flow.tsx`, `app/page.tsx` | 800 x 760 |
+| scene-3 | `/hedge/cover` | `components/hedge-flow.tsx` | 960 x 720 |
+| scene-4 | `/result/[id]` (seed ids and `draft`) | `app/result/[id]/page.tsx` (`ResultScene`) | 1200 x 500 |
+| scene-5 | not found page and the empty board state | `app/not-found.tsx`, `components/market-board.tsx` | 720 x 720 |
+
+All five are on their SVG fallback.
+
+## Failed attempts (Phase 5)
+
+None. No error was hit twice, because nothing could be run.
+
+## Files changed (Phase 5)
+
+New: `components/entrance.tsx`, `components/route-wipe.tsx`, `components/gauge-camera.tsx`, `public/illustrations/scene-4.svg`, `public/illustrations/scene-5.svg`, `SUBMISSION.md`, `docs/SCREENSHOTS.md`, `.farm-delta.md`, `.farm-commits.json`.
+
+Edited: `app/globals.css`, `app/layout.tsx`, `app/page.tsx`, `app/about/page.tsx`, `app/not-found.tsx`, `app/hedge/[step]/page.tsx`, `app/result/[id]/page.tsx`, `components/header-nav.tsx`, `components/hedge-flow.tsx`, `components/market-board.tsx`, `components/loading-blocks.tsx`, `components/rain-gauge-canvas.tsx`, `components/rain-gauge-stage.tsx`, `public/illustrations/scene-2.svg`, `scripts/proof.mjs`, `README.md`, `DELIVERY.md`, `SECURITY.md` (registry id now shown on `/about#security`), `HANDOFF.md`.
+
+Untouched by rule: `contracts/programs/app/src/lib.rs`, `lib/adapter-real.ts`, `lib/helius.ts`, `lib/pmamm.ts`, `lib/net.ts`, `app/api/**`, `components/wallet-provider.tsx`, `components/wallet-status.tsx`, `lib/wallet-state.ts`, `IDENTITY.md`, `public/__farm.txt`. Connect stays click-only; the plain-language buy line (`data-testid="buy-plain-line"`) and the Helius line on `/result/draft` are unchanged.
+
+## Commands run (Phase 5)
+
+None, read and edit tools only.
+
+## Open questions (Phase 5)
+
+- **R3F typing.** `components/gauge-camera.tsx` reads `useThree((s) => s.controls)` (set by `OrbitControls makeDefault`) through an `unknown` cast, and `rain-gauge-canvas.tsx` uses the dashed props `rotation-x` and `rotation-y`. Both are standard R3F 9 usage but unverified against the installed types. If the build rejects either, the shortest fix is a `useRef<Group>` on the outer group with the tilt set in an effect.
+- **Entrance timing.** `Entrance` uses `useLayoutEffect`; React 19 does not warn about it during server rendering, but if a warning shows in the build log, switching to `useEffect` costs one frame on client navigations.
+- **Global `p { max-width: 72ch }`** in `app/globals.css` caps body measure everywhere. If a paragraph inside a wide flex row looks short, give it `max-w-none`.
+- **Form field order and limits** in SUBMISSION.md follow the record, not the live form; the builder confirms both on the form.
+- Carried from Phase 4: the registry redeploy (top line), swap priority fee args, the SDK pin, browser signing, `claim_real`.
+
+## Spec check (Phase 5, by reading files)
+
+Met:
+- `.farm-delta.md`: 12 Diagnosis items (each with a shot path), 21 Changes rows (11 A, 10 B), 2 Kept rows; every proof-gone string Greps to 0 outside `.farm-delta.md` and HANDOFF.md, every proof-new string has 1 or more hits (counts recorded in the file).
+- Dead hexes and banned keyframe names under `app/`, `components/`: 0. `role="tablist"`, `animate-pulse`, `--delay`, `--d:`, `rounded-xl`, `rounded-full`, `backdrop-blur`, `mask-image`, `CopyChip`, `Reveal`, `font-mono`: 0.
+- `app/layout.tsx:2` `import { Manrope, Unbounded } from "next/font/google";`. `app/globals.css` hexes are only the token values (`:root` and `@theme`).
+- Header brand link `components/site-header.tsx:12-15`: one `<BrandMark size={30} />` and one text node; no other mark in the header.
+- Bare `<button`, `<input`, `<select`: only `components/ui/input.tsx:7`.
+- Home (`app/page.tsx`): `.hyetra-split` clip-path layer, `hidden lg:block`, copy column then `.hyetra-stack-cut` gauge block, which stack below lg; the one-liner "Open-air event organizers get a rain hedge: the price comes from the weather forecast, the payout from observed rainfall."; one CTA `href={`/hedge/${FLOW_STEPS[0].slug}`}`; footer links to the repo and the hackathon in `app/layout.tsx`.
+- Routes: `/` to `app/page.tsx` (brand link), `/hedge/[step]` to `app/hedge/[step]/page.tsx` ("Price a hedge"), `/hedge/board` ("Market board"), `/result/[id]` to `app/result/[id]/page.tsx` ("Last settlement"), `/about` to `app/about/page.tsx` ("Method" and footer "About"), all in `components/header-nav.tsx`.
+- Five slots with literal n, alt, width, height (table above); the SVGs are strict XML without comments or double hyphens.
+- Keyframes `hyetra-slide`, `hyetra-angle`, `hyetra-wipe`; reduced motion block at the end of `app/globals.css`; nothing is server-rendered at opacity 0 (Entrance and RouteWipe add classes after mount).
+- Kit: every three.js import sits in a `"use client"` file (`rain-gauge-canvas.tsx`, `gauge-camera.tsx`); the canvas loads through `next/dynamic` with `ssr: false` in `rain-gauge-stage.tsx`, inside `GaugeBoundary` with the scene-1 fallback; `frameloop="demand"`; buttons for every drag.
+- README: two sentence top, live URL and DEMO step, Try it in 60 seconds, mermaid of real modules, five command quickstart, addresses table with "Registry not deployed in this build", the bounty table with the three exact names and prizes, the honest source line in the UI's words, built during the hackathon, open source list, AI use. Zero video mentions and zero placeholder hits in README.md, SUBMISSION.md, docs/.
+
+Not met or unverified:
+- Build, tests, proof and every visual claim (360, 768, 1280 px, Lighthouse) are unverified.
+- Whether the live deployment runs with the funded demo signer is unknown from here; README describes both labels instead of claiming one.
+- No LICENSE file (see Decisions).
+
+## Next best step (Phase 5)
+
+Runner: `npm install`, `npm run build` (one repair round), `npm test`, `npm run proof`. Human: compare the live site with the BEFORE shots at 360, 768 and 1280, walk DEMO.md steps 1 to 8 in a private window, then the judge rounds and Phases 6 and 7 (freeze and tag in Phase 7).
+
+## Manual submit checklist
+
+- [ ] Record the 90 second demo video and paste its link into the form.
+- [ ] Opt in to the pm-AMM bounty and the Helius bounty on the Submit Project form before Tuesday 8 December 2026, 16:00 ET.
+- [ ] Write the Helius account email in "How can judges reach you?" (the builder chooses which email).
+- [ ] Confirm the team on the form (solo or invite teammates).
+- [ ] Deploy the registry: `anchor keys sync && anchor build && anchor deploy --provider.cluster devnet`, then set `NEXT_PUBLIC_PROGRAM_ID` and update `SECURITY.md` and the README addresses table.
+- [ ] Optional: upload the Marka rasters to `public/brand/` (`logo.png`, `scene-1.png` to `scene-5.png`); the slots pick them up at build time.
+- [ ] Optional: add a LICENSE file.
+
+---
+
+# Phase 4 (history)
+
 ## Goal (Phase 4)
 
 Sponsor proof, second wow, responsive polish, security pass. DEMO step 5 visibly depends on both sponsor calls (pm-AMM open and buy, Helius priority fee line). New DEMO step 8, the model against market board at `/hedge/board`, runs on a real ensemble recount. Mobile nav, overflow, metadata, wallet, contract and web hygiene.
