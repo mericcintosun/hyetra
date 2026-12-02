@@ -52,6 +52,10 @@ Note: the crawl hit the Phase 4 deploy (verified 10:13 UTC); Phase 5 was committ
 
 - Same two proof lines (`market`, `traction`), no other finding kinds. `scripts/proof.mjs` lines 86 and 161 to 181 are unchanged: with `DEMO_SIGNER_SECRET_KEY` unset (`lib/config.ts` line 39) neither proof sends a request, so there is no request shape, status or retry path to fix, and both lines state that truthfully. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel, then redeploy. A code pass cannot clear these two lines.
 
+## QA round 12 (live-site pass round 1, proof findings repeated, 2026-12-02)
+
+- Same two proof lines (`market`, `traction`), no other finding kinds. Rechecked `lib/config.ts` line 39, `lib/adapter-select.ts` lines 68 to 75 and `scripts/proof.mjs` lines 86 and 161 to 181: with `DEMO_SIGNER_SECRET_KEY` unset neither proof sends a request, so there is no request shape, status or retry path to fix, and both lines state that truthfully. No app code changed. Operator action unchanged: set `DEMO_SIGNER_SECRET_KEY` (funded devnet keypair, JSON array of 64 numbers, about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel, then redeploy.
+
 ## QA: external findings
 
 - `proof market: Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured.` Configuration, not code: the deployment has no funded devnet demo signer, so the app runs the fake adapter and labels results "Sample data". Fix: set `DEMO_SIGNER_SECRET_KEY` (JSON array of 64 numbers, funded with about 0.5 devnet SOL) and `ADAPTER_MODE=real` on Vercel.
