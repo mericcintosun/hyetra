@@ -32,6 +32,27 @@
   --radius: 0.125rem;
 }
 
+/* IDENTITY names as Tailwind tokens (bg-ground, text-ink, border-line, text-on-accent),
+   plus the spacing, type and radius scale. The shadcn-style names below alias the same hexes. */
+@theme {
+  --color-ground: #ffffff;
+  --color-ink: #17161a;
+  --color-line: #dcdcd8;
+  --color-on-accent: #17161a;
+  --color-chartreuse: #a3c918;
+
+  --spacing-gutter: 1.25rem;
+  --spacing-section: 7rem;
+
+  --text-poster: 4.6rem;
+  --text-poster--line-height: 1.02;
+  --text-display: 3.75rem;
+  --text-display--line-height: 1.05;
+
+  --radius-none: 0rem;
+  --radius-sharp: 0.125rem;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
