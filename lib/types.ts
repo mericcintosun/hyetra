@@ -94,6 +94,17 @@ export interface AdapterResult {
   balanceAfter?: number | null;
 }
 
+/**
+ * The buy result (DEMO.md step 5). The real adapter always sets both fields from
+ * lib/helius.ts; the fake adapter sends nothing, so it leaves them out.
+ */
+export interface BuyResult extends AdapterResult {
+  /** Compute unit price prepended to the buy, from Helius getPriorityFeeEstimate; null when no estimate. */
+  priorityFeeMicroLamports?: number | null;
+  /** The RPC the buy went through. */
+  rpc?: "Helius devnet" | "public devnet";
+}
+
 export interface OpenMarketResult extends AdapterResult {
   marketAddress: string | null;
   /** Explorer link for the market account, null when there is no address. */

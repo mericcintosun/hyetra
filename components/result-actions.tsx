@@ -6,6 +6,7 @@ import { WalletStatus } from "@/components/wallet-status";
 import { ApiCallError, attemptKey, clearAttemptKey, postJson } from "@/lib/api";
 import type { ErrorCode } from "@/lib/errors";
 import type { AdapterResult } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { phaseForError, type TxPhase } from "@/lib/wallet-state";
 
 function claimErrorLine(code: ErrorCode): string {
@@ -23,6 +24,52 @@ function claimErrorLine(code: ErrorCode): string {
 }
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const shortValue = (s: string) => (s.length > 14 ? `${s.slice(0, 6)}...${s.slice(-6)}` : s);
+
+/**
+ * A long string (market address, signature, program id, URL) that stays inside a
+ * 360 px screen: truncated on small screens with the full value in `title`, full and
+ * break-all from md up, plus a copy button and an optional explorer link (new tab).
+ */
+export function CopyValue({ label, value, href, linkLabel = "Explorer", className }: { label: string; value: string; href?: string; linkLabel?: string; className?: string }) {
+  const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied("copied");
+    } catch {
+      setCopied("failed");
+    }
+  }
+  return (
+    <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1 text-sm", className)}>
+      <span className="font-semibold">{label}:</span>
+      <span title={value} className="min-w-0 max-w-full break-all">
+        <span className="md:hidden">{shortValue(value)}</span>
+        <span className="hidden md:inline">{value}</span>
+      </span>
+      <Button type="button" size="sm" variant="ghost" className="min-h-11 px-2 underline decoration-primary decoration-2 underline-offset-4" onClick={copy} aria-label={`Copy ${label}`}>
+        {copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : "Copy"}
+      </Button>
+      {href && (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline decoration-primary decoration-2 underline-offset-4">
+          {linkLabel}
+        </a>
+      )}
+    </div>
+  );
+}
+
+/** The Helius line under the step 5 buy. The text comes from priorityFeeLine() in lib/helius.ts on the server. */
+export function PriorityFeeLine({ text, helius }: { text: string; helius: boolean }) {
+  return (
+    <p className="text-sm" data-rpc={helius ? "helius" : "public"}>
+      <span className={cn("mr-2 inline-block px-2 py-0.5 text-xs font-bold", helius ? "bg-primary text-primary-foreground" : "bg-deep text-foreground")}>RPC</span>
+      {text}
+    </p>
+  );
+}
 
 /** Share control for a result page: native share sheet when present, clipboard otherwise. */
 export function ShareResult({ title }: { title: string }) {

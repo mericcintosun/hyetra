@@ -9,7 +9,7 @@
 // lib/adapter-select.ts; getAdapter() is re-exported from there.
 import { getMarket, markets } from "@/lib/data";
 import { buyYes, claimWinnings, openForecastSeededMarket } from "@/lib/pmamm";
-import type { AdapterResult, OpenMarketInput, OpenMarketResult, RainMarket } from "@/lib/types";
+import type { AdapterResult, BuyResult, OpenMarketInput, OpenMarketResult, RainMarket } from "@/lib/types";
 
 export type AdapterMode = "fake" | "real";
 
@@ -18,7 +18,7 @@ export interface MarketAdapter {
   listMarkets(): Promise<RainMarket[]>;
   getMarket(id: string): Promise<RainMarket | null>;
   openMarket(input: OpenMarketInput): Promise<OpenMarketResult>;
-  buy(marketId: string | null, usdcIn: number): Promise<AdapterResult>;
+  buy(marketId: string | null, usdcIn: number): Promise<BuyResult>;
   claim(marketId: string | null): Promise<AdapterResult>;
   /** Public address of the signer that runs the actions, null when nothing signs (fake mode). Never the key. */
   signerAddress(): string | null;

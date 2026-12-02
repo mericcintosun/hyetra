@@ -4,8 +4,8 @@ import { ok } from "@/lib/api";
 import { fail } from "@/lib/errors";
 import { errorFrom, errorJson, readBody } from "@/lib/http";
 import { withIdempotency } from "@/lib/idempotency";
-import { BuySchema, issueHint, MarketIdSchema } from "@/lib/schemas";
-import type { AdapterResult, ApiSuccess } from "@/lib/types";
+import { BuyResultSchema, BuySchema, issueHint, MarketIdSchema } from "@/lib/schemas";
+import type { ApiSuccess, BuyResult } from "@/lib/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -27,7 +27,10 @@ export async function POST(req: Request, { params }: Ctx) {
   const marketId = idParsed.data === "draft" ? null : idParsed.data;
   try {
     const result = await withIdempotency(`buy:${idParsed.data}`, idempotencyKey, () => adapter.buy(marketId, usdcIn));
-    return NextResponse.json<ApiSuccess<AdapterResult>>(ok(result, adapter.mode, adapterNote()));
+    // The buy result, including the Helius priority fee and the RPC label, is checked before it leaves the server.
+    const checked = BuyResultSchema.safeParse(result);
+    if (!checked.success) return errorJson(fail("parse_failure", "The buy finished but its result could not be read. Check the explorer before retrying."));
+    return NextResponse.json<ApiSuccess<BuyResult>>(ok<BuyResult>(checked.data, adapter.mode, adapterNote()));
   } catch (e) {
     return errorFrom(e, "The buy failed. Try again in a moment.");
   }

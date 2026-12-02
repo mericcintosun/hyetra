@@ -4,9 +4,11 @@ import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ClaimPanel, ShareResult } from "@/components/result-actions";
+import { ClaimPanel, CopyValue, PriorityFeeLine, ShareResult } from "@/components/result-actions";
 import { EmptyState } from "@/components/state-blocks";
 import { adapterNote, getAdapter } from "@/lib/adapter";
+import { PMAMM_PROGRAM_ID } from "@/lib/config";
+import { feeFromQuery, priorityFeeLine, rpcInUse } from "@/lib/helius";
 import { GAP_ALERT, modelGap } from "@/lib/data";
 import { flowQuery, parseFlow } from "@/lib/flow";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
@@ -46,14 +48,16 @@ function sourceLine(source: ResultSource, mode: "fake" | "real", note: string | 
   return note ? `${base} ${note}` : base;
 }
 
-function TxLink({ label, href, text }: { label: string; href: string; text: string }) {
+/** The pm-AMM program every market on this page runs on, from lib/config.ts, with copy and explorer link. */
+function ProgramIdLine() {
+  return <CopyValue label="pm-AMM program" value={PMAMM_PROGRAM_ID} href={explorerUrl(PMAMM_PROGRAM_ID)} />;
+}
+
+function BoardLink() {
   return (
-    <p className="break-all">
-      <span className="font-semibold">{label}:</span>{" "}
-      <a href={href} target="_blank" rel="noreferrer" className="underline decoration-primary decoration-2 underline-offset-4">
-        {text}
-      </a>
-    </p>
+    <Button asChild variant="outline">
+      <Link href="/hedge/board">See every market on the board</Link>
+    </Button>
   );
 }
 
@@ -71,6 +75,9 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
   const openSig = base58(one(sp.openSig));
   const buySig = base58(one(sp.buySig));
   const seedMode = one(sp.seedMode) === "swap-pulled" ? "swap-pulled" : one(sp.seedMode) === "custom" ? "custom" : null;
+  // Helius line (lib/helius.ts): the priority fee the buy carried and the RPC it went through.
+  const feeQuery = feeFromQuery(one(sp.fee), one(sp.rpc));
+  const feeText = priorityFeeLine(feeQuery.fee, feeQuery.rpc ?? rpcInUse());
   if (!flow.venue || !Number.isFinite(p) || !Number.isFinite(cost)) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-24 sm:px-8">
@@ -106,9 +113,11 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
       </div>
       {live ? (
         <div className="mt-8 max-w-[68ch] space-y-2 text-sm">
-          {market && <TxLink label="Market" href={explorerUrl(market)} text={market} />}
-          {openSig && <TxLink label="Open transaction" href={explorerTxUrl(openSig)} text={openSig} />}
-          {buySig && <TxLink label="YES buy transaction" href={explorerTxUrl(buySig)} text={buySig} />}
+          {market && <CopyValue label="Market" value={market} href={explorerUrl(market)} />}
+          {openSig && <CopyValue label="Open transaction" value={openSig} href={explorerTxUrl(openSig)} />}
+          {buySig && <CopyValue label="YES buy transaction" value={buySig} href={explorerTxUrl(buySig)} />}
+          <PriorityFeeLine text={feeText} helius={feeQuery.fee !== null} />
+          <ProgramIdLine />
           <p className="text-muted-foreground">
             {seedMode === "swap-pulled"
               ? "Opened as a standard pm-AMM market and pulled to the forecast price by its first swap."
@@ -117,14 +126,18 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
           </p>
         </div>
       ) : (
-        <p className="mt-8 max-w-[68ch] text-sm text-muted-foreground">
-          The market open and the buy ran through the fake adapter, so there is no market address or signature to show. With a funded devnet demo signer this
-          page lists the market address and both transaction signatures with explorer links.
-        </p>
+        <div className="mt-8 max-w-[68ch] space-y-3 text-sm">
+          <p className="text-muted-foreground">
+            The market open and the buy ran through the fake adapter, so there is no market address or signature to show. With a funded devnet demo signer this
+            page lists the market address, both transaction signatures with explorer links, and the Helius priority fee the buy carried.
+          </p>
+          <ProgramIdLine />
+        </div>
       )}
       <div className="mt-10 flex flex-wrap gap-4">
         <ShareResult title={`Rain hedge for ${flow.venue}`} />
         <Button asChild variant="ghost"><Link href={`/hedge/cover?${flowQuery(flow)}`}>Change the cover</Link></Button>
+        <BoardLink />
       </div>
     </div>
   );
@@ -224,9 +237,7 @@ async function MarketResult({ m }: { m: RainMarket }) {
             </p>
             {obs && (
               <>
-                <div className="mt-4 overflow-x-auto">
-                  <a href={obs.url} target="_blank" rel="noreferrer" className="block break-all text-sm underline decoration-primary decoration-2 underline-offset-4">{obs.url}</a>
-                </div>
+                <CopyValue className="mt-4" label="Open-Meteo URL" value={obs.url} href={obs.url} linkLabel="Open the response" />
                 <div className="mt-4 overflow-x-auto">
                   <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all bg-surface p-4 font-sans text-xs leading-relaxed">{JSON.stringify(obs.raw, null, 2)}</pre>
                 </div>
@@ -246,16 +257,22 @@ async function MarketResult({ m }: { m: RainMarket }) {
         </div>
       )}
 
-      <p className="mt-12 max-w-[68ch] break-all text-sm text-muted-foreground">
-        {account
-          ? `On chain via ${rpcLabel()}: account ${account.address} holds ${account.dataBytes} bytes, owned by ${account.owner}.`
-          : m.marketAddress
-            ? `Could not read ${m.marketAddress} through ${rpcLabel()} just now.`
-            : `Seed record. Open this market on devnet to give it an address; this page then reads it through ${rpcLabel()}.`}{" "}
-        {m.marketAddress && <a href={explorerUrl(m.marketAddress)} className="underline" target="_blank" rel="noreferrer">Explorer</a>}
-      </p>
+      <div className="mt-12 max-w-[68ch] space-y-2 text-sm text-muted-foreground">
+        <p className="break-all">
+          {account
+            ? `On chain via ${rpcLabel()}: the account holds ${account.dataBytes} bytes, owned by ${account.owner}.`
+            : m.marketAddress
+              ? `Could not read this market account through ${rpcLabel()} just now.`
+              : `Seed record. Open this market on devnet to give it an address; this page then reads it through ${rpcLabel()}.`}
+        </p>
+        {m.marketAddress && <CopyValue label="Market" value={m.marketAddress} href={explorerUrl(m.marketAddress)} />}
+        <ProgramIdLine />
+      </div>
 
-      <div className="mt-10"><ShareResult title={`Hyetra rain market: ${m.city} on ${m.date}`} /></div>
+      <div className="mt-10 flex flex-wrap gap-4">
+        <ShareResult title={`Hyetra rain market: ${m.city} on ${m.date}`} />
+        <BoardLink />
+      </div>
     </div>
   );
 }

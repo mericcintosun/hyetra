@@ -17,7 +17,17 @@
 //   client.send.swap(args)         -> { signature } (or a bare signature string)
 //   client.fetchMarket(market)     -> { yesMint, noMint, resolved | status | outcome } (optional)
 //   client.send.claimWinnings({ market }) -> { signature } (or a bare signature string), unverified
+//   client.send.swap(args) also receives `preInstructions` (Anchor methods-builder name)
+//   and `computeUnitPriceMicroLamports`, unverified; an SDK that ignores them sends the
+//   swap unchanged.
+//
+// HELIUS (DEMO.md step 5). Before the buy, getPriorityFeeEstimate (lib/helius.ts) asks
+// Helius for a compute unit price over [pm-AMM program, market]. When it returns, a
+// ComputeBudgetProgram.setComputeUnitPrice instruction is prepended to the token
+// account transaction this file builds itself, and handed to the swap as above.
+// Without HELIUS_RPC_URL, or when the call fails, both go out unchanged.
 import {
+  ComputeBudgetProgram,
   Keypair,
   LAMPORTS_PER_SOL,
   PublicKey,
@@ -40,11 +50,12 @@ import {
 } from "@/lib/config";
 import { getMarket as seedMarket, markets as seedMarkets } from "@/lib/data";
 import { CoreError } from "@/lib/errors";
+import { getPriorityFeeEstimate, rpcInUse } from "@/lib/helius";
 import { toRawUsdc } from "@/lib/market-math";
 import { fetchJson } from "@/lib/net";
 import { costToMovePrice, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
 import { explorerTxUrl, explorerUrl, getConnection } from "@/lib/solana";
-import type { AdapterResult, OpenMarketInput, OpenMarketResult, RainMarket, SeedMode } from "@/lib/types";
+import type { AdapterResult, BuyResult, OpenMarketInput, OpenMarketResult, RainMarket, SeedMode } from "@/lib/types";
 
 const log = (step: string, fields: Record<string, string | number> = {}) => {
   const rest = Object.entries(fields)
@@ -259,7 +270,7 @@ async function outcomeMints(c: Ctx, market: PublicKey, created: unknown): Promis
 }
 
 /** Creates the signer's YES and NO token accounts before any swap (avoids errors 3012 and 6007). Idempotent. */
-async function ensureOutcomeAccounts(c: Ctx, market: PublicKey, created: unknown = null): Promise<void> {
+async function ensureOutcomeAccounts(c: Ctx, market: PublicKey, created: unknown = null, priorityFee: number | null = null): Promise<void> {
   const mints = await outcomeMints(c, market, created);
   if (!mints) {
     log("token_accounts_skipped", { market: market.toBase58() });
@@ -267,6 +278,9 @@ async function ensureOutcomeAccounts(c: Ctx, market: PublicKey, created: unknown
   }
   const owner = c.signer.publicKey;
   const tx = new Transaction();
+  // Helius estimate first, so the validator sees the compute unit price before the work.
+  const price = priorityFeeInstruction(priorityFee);
+  if (price) tx.add(price);
   for (const mint of mints) {
     tx.add(createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(mint, owner), owner, mint));
   }
@@ -285,15 +299,28 @@ async function ensureOutcomeAccounts(c: Ctx, market: PublicKey, created: unknown
   log("token_accounts", { market: market.toBase58(), ms: Date.now() - started });
 }
 
-async function swap(c: Ctx, market: PublicKey, side: "yes" | "no", usdcIn: number): Promise<string | null> {
+/** A compute unit price instruction for a Helius estimate, or null when there is none. */
+function priorityFeeInstruction(microLamports: number | null) {
+  if (microLamports === null || !Number.isFinite(microLamports) || microLamports <= 0) return null;
+  return ComputeBudgetProgram.setComputeUnitPrice({ microLamports: Math.ceil(microLamports) });
+}
+
+async function swap(c: Ctx, market: PublicKey, side: "yes" | "no", usdcIn: number, priorityFee: number | null = null): Promise<string | null> {
   const raw = toRawUsdc(usdcIn, MUSDC_DECIMALS);
   if (raw <= BigInt(0)) return null;
-  const res = await sdkCall(
-    c,
-    "swap",
-    { market, side, direction: side === "yes" ? "usdcToYes" : "usdcToNo", amountIn: c.bn(raw), minAmountOut: c.bn(BigInt(0)) },
-    "The pm-AMM swap on devnet failed."
-  );
+  const price = priorityFeeInstruction(priorityFee);
+  const args: Record<string, unknown> = {
+    market,
+    side,
+    direction: side === "yes" ? "usdcToYes" : "usdcToNo",
+    amountIn: c.bn(raw),
+    minAmountOut: c.bn(BigInt(0)),
+  };
+  if (price) {
+    args.preInstructions = [price];
+    args.computeUnitPriceMicroLamports = Math.ceil(priorityFee as number);
+  }
+  const res = await sdkCall(c, "swap", args, "The pm-AMM swap on devnet failed.");
   return signatureOf(res);
 }
 
@@ -415,23 +442,28 @@ export const realAdapter: MarketAdapter = {
     };
   },
 
-  async buy(marketId, usdcIn): Promise<AdapterResult> {
+  async buy(marketId, usdcIn): Promise<BuyResult> {
     const started = Date.now();
     const market = marketId ? toKey(marketId) : null;
     if (!market) throw new CoreError("invalid_input", "Buying on devnet needs a market address. Open the market first.");
     const c = await ctx();
     await ensureFunds(c, usdcIn);
-    await ensureOutcomeAccounts(c, market);
-    const signature = await swap(c, market, "yes", usdcIn);
+    // Helius getPriorityFeeEstimate before sending (null without HELIUS_RPC_URL or on a failed call, cached 60 s).
+    const priorityFee = await getPriorityFeeEstimate([PMAMM_PROGRAM_ID, market.toBase58()]);
+    const rpc = rpcInUse();
+    await ensureOutcomeAccounts(c, market, null, priorityFee);
+    const signature = await swap(c, market, "yes", usdcIn, priorityFee);
     const rec = opened.get(market.toBase58());
     if (rec) opened.set(rec.id, { ...rec, volumeUsdc: rec.volumeUsdc + usdcIn, trades: rec.trades + 1 });
-    log("buy_done", { market: market.toBase58(), ms: Date.now() - started });
+    log("buy_done", { market: market.toBase58(), fee: priorityFee ?? "none", ms: Date.now() - started });
     return {
       simulated: false,
       source: "devnet",
       signature,
       explorerUrl: signature ? explorerTxUrl(signature) : null,
-      note: `Bought ${usdcIn.toFixed(2)} USDC of YES on devnet, signed by the devnet demo signer.`,
+      priorityFeeMicroLamports: priorityFee,
+      rpc,
+      note: `Bought ${usdcIn.toFixed(2)} USDC of YES on devnet through ${rpc}, signed by the devnet demo signer.`,
     };
   },
 

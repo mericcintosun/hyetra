@@ -34,12 +34,27 @@ export const ClaimSchema = z.object({
   idempotencyKey: IdempotencyKeySchema,
 });
 
+/**
+ * The buy result an adapter hands to POST /api/markets/[id]/buy, checked before it
+ * leaves the server. priorityFeeMicroLamports and rpc come from lib/helius.ts.
+ */
+export const BuyResultSchema = z.object({
+  simulated: z.boolean(),
+  source: z.enum(["sample", "devnet"]),
+  signature: z.string().nullable(),
+  explorerUrl: z.string().nullable(),
+  note: z.string(),
+  priorityFeeMicroLamports: z.number().int().nonnegative().nullable().optional(),
+  rpc: z.enum(["Helius devnet", "public devnet"]).optional(),
+});
+
 /** "draft", a seed slug or a base58 market address. */
 export const MarketIdSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/, "market id must be a slug or a base58 address");
 
 export type OpenMarketBody = z.infer<typeof OpenMarketSchema>;
 export type BuyBody = z.infer<typeof BuySchema>;
 export type ClaimBody = z.infer<typeof ClaimSchema>;
+export type BuyResultBody = z.infer<typeof BuyResultSchema>;
 
 /** One plain line naming the first bad field, safe to show to a visitor. */
 export function issueHint(error: z.ZodError): string {

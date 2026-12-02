@@ -24,6 +24,16 @@ export const REGISTRY_PROGRAM_ID: string | undefined = env("NEXT_PUBLIC_PROGRAM_
 /** Server-only RPC. Holds an API key, so it never gets a NEXT_PUBLIC_ name. */
 export const SERVER_RPC_URL: string = env("HELIUS_RPC_URL") ?? PUBLIC_DEVNET_RPC;
 export const RPC_LABEL: "Helius devnet" | "public devnet" = env("HELIUS_RPC_URL") ? "Helius devnet" : "public devnet";
+/** True when SERVER_RPC_URL is a Helius endpoint, so Helius-only methods (getPriorityFeeEstimate) may be called. */
+export const HELIUS_ENABLED: boolean = Boolean(env("HELIUS_RPC_URL"));
+
+export const PRIORITY_FEE_LEVELS = ["Min", "Low", "Medium", "High", "VeryHigh", "UnsafeMax"] as const;
+export type PriorityFeeLevel = (typeof PRIORITY_FEE_LEVELS)[number];
+/** Helius priority level for getPriorityFeeEstimate. Server only, optional, defaults to Medium. */
+export const HELIUS_PRIORITY_FEE_LEVEL: PriorityFeeLevel =
+  PRIORITY_FEE_LEVELS.find((l) => l === env("HELIUS_PRIORITY_FEE_LEVEL")) ?? "Medium";
+/** How long one priority fee estimate is reused, so a rate-limited call cannot stall the demo. */
+export const PRIORITY_FEE_CACHE_TTL_MS = 60_000;
 
 /** JSON byte array of the devnet demo signer. Never logged, never sent to the client. */
 export const DEMO_SIGNER_SECRET_KEY: string | undefined = env("DEMO_SIGNER_SECRET_KEY");
@@ -32,6 +42,9 @@ export const EXPLORER_CLUSTER: string = env("EXPLORER_CLUSTER") ?? "devnet";
 
 /** "real" asks for the pm-AMM adapter; anything else keeps the fake one. Read only by lib/adapter-select.ts. */
 export const ADAPTER_MODE: "fake" | "real" = env("ADAPTER_MODE") === "real" ? "real" : "fake";
+
+/** Public source repository, linked from the footer and SECURITY.md. */
+export const SOURCE_URL = "https://github.com/mericcintosun/hyetra";
 
 export const HTTP_TIMEOUT_MS = 8_000;
 /** Exactly one retry for every outbound HTTP call this app makes on the server. */
