@@ -66,7 +66,7 @@ The main track `1st Place` is automatic: every submission is scored. The two oth
 pm-AMM qualification, quoted: the pm-AMM "must be a core part of the product, not a side feature or a mock". Traction is the heaviest criterion. Measured traction, written only by `npm run proof`:
 
 <!-- PROOF:BEGIN traction -->
-Not run in this build: no on-chain traction counter exists yet (markets opened by the demo signer are not indexed, and live pm-AMM account decoding is not built).
+Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured, so this deployment opened no market on chain and there is nothing to count.
 <!-- PROOF:END traction -->
 
 ## Deployed addresses
@@ -108,13 +108,13 @@ Written by `npm run proof` from real calls. Each block says when it ran, or why 
 **Ensemble** (Open-Meteo, Göreme, three days out, 5 mm line)
 
 <!-- PROOF:BEGIN ensemble -->
-Run 2026-12-02T10:51:54Z. Open-Meteo Ensemble (ecmwf_ifs025) for Göreme, Nevşehir, Türkiye (38.643, 34.829) on 2026-12-05: 51 members, 0 above 5 mm, share 0%, seed price 2.0%. Latency 281 ms.
+Run 2026-12-02T10:56:24Z. Open-Meteo Ensemble (ecmwf_ifs025) for Göreme, Nevşehir, Türkiye (38.643, 34.829) on 2026-12-05: 51 members, 0 above 5 mm, share 0%, seed price 2.0%. Latency 247 ms.
 <!-- PROOF:END ensemble -->
 
 **Devnet** (slot and pm-AMM program check)
 
 <!-- PROOF:BEGIN devnet -->
-Run 2026-12-02T10:51:54Z. Through public devnet: slot 528640460. pm-AMM program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y is executable. Latency 214 ms.
+Run 2026-12-02T10:56:24Z. Through public devnet: slot 528641588. pm-AMM program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y is executable. Latency 239 ms.
 <!-- PROOF:END devnet -->
 
 **Market** (one real pm-AMM open and a 5 USDC YES buy, signed by the devnet demo signer)

@@ -29,7 +29,7 @@ Open source used: pm-AMM SDK by PREDICT, Anchor, Open-Meteo APIs, three.js with 
 Measured traction (written by `npm run proof`):
 
 <!-- PROOF:BEGIN traction -->
-Not run in this build: no on-chain traction counter exists yet (markets opened by the demo signer are not indexed, and live pm-AMM account decoding is not built).
+Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured, so this deployment opened no market on chain and there is nothing to count.
 <!-- PROOF:END traction -->
 
 ## Links

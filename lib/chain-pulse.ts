@@ -21,7 +21,8 @@ export interface ChainPulse {
 
 const LABEL = "The Solana devnet RPC";
 
-async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+/** One plain JSON-RPC call to SERVER_RPC_URL (retry and fallback live in lib/net.ts fetchJson). */
+export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const body = await fetchJson(
     SERVER_RPC_URL,
     {

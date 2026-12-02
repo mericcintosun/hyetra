@@ -5,7 +5,7 @@
 //   ensemble  a real Open-Meteo Ensemble request for a fixed venue (Göreme) three days out
 //   devnet    the current slot and whether the pm-AMM program id is executable
 //   market    one real pm-AMM open plus a 5 USDC YES buy, only when DEMO_SIGNER_SECRET_KEY is set
-//   traction  on-chain users, trades and volume; not measurable in this build, so it says why
+//   traction  the demo signer's devnet transaction count (lib/traction.ts), only when DEMO_SIGNER_SECRET_KEY is set
 //
 // Usage: npm run proof (after npm install). Finishes in under 2 minutes and always exits 0.
 // The TypeScript core is loaded through tsx, so the proof runs the same code as the app,
@@ -58,6 +58,7 @@ async function loadCore() {
     // (and its bigint-buffer native addon). Only the market proof loads it, and only with a signer.
     solana: await load("lib/chain-pulse.ts"),
     flow: await load("lib/flow.ts"),
+    traction: await load("lib/traction.ts"),
     loadReal: () => load("lib/adapter-real.ts"),
   };
 }
@@ -170,10 +171,23 @@ async function main() {
     }
   }
 
-  // Traction (pm-AMM bounty): users, trades, volume and fees need live market account
-  // decoding, which is not built. Nothing is measured, so the block says so instead of a number.
-  results.traction =
-    "Not run in this build: no on-chain traction counter exists yet (markets opened by the demo signer are not indexed, and live pm-AMM account decoding is not built).";
+  // Traction (pm-AMM bounty): a real read of the demo signer's devnet transactions, which
+  // are the markets this app opened and the buys it placed. Runs after the market proof so a
+  // fresh open is counted. Without a signer there is nothing the app put on chain to count.
+  if (!core) {
+    results.traction = "Not run in this build: the TypeScript core could not be loaded through tsx.";
+  } else if (!core.config.DEMO_SIGNER_SECRET_KEY) {
+    results.traction =
+      "Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured, so this deployment opened no market on chain and there is nothing to count.";
+  } else {
+    try {
+      const t = await withTimeout(core.traction.getSignerTraction(), 20_000, "The traction read");
+      const latest = t.latestBlockTime ? new Date(t.latestBlockTime * 1000).toISOString().replace(/\.\d+Z$/, "Z") : "none";
+      results.traction = `Run ${stamp()}. Demo signer ${t.address}: ${t.capped ? "at least " : ""}${t.succeeded} successful devnet transactions (market opens, YES buys and token account setup), ${t.failed} failed, latest at ${latest}. Counted with getSignaturesForAddress; pm-AMM volume and fees are not decoded.`;
+    } catch (e) {
+      results.traction = `Run ${stamp()}. Failed: ${reason(e)}`;
+    }
+  }
 
   writeBlocks(results);
   for (const name of ["ensemble", "devnet", "market", "traction"]) console.log(`proof ${name}: ${results[name]}`);
