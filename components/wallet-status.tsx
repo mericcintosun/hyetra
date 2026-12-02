@@ -84,8 +84,8 @@ export function WalletStatus({ txPhase, signerLabel, signature, explorerUrl, err
       body = (
         <>
           <p>
-            Connecting a wallet is optional. {signerLabel === "Devnet demo signer" ? "The devnet demo signer signs every step" : "This deployment runs on sample data"}, so the demo works
-            without one.
+            Connecting a wallet is optional.{" "}
+            {signerLabel === "Devnet demo signer" ? "The devnet demo signer signs every step, so the demo works without one." : "Nothing here asks your wallet to sign."}
           </p>
           {switchHelp && (
             <p className="mt-2">
@@ -132,7 +132,7 @@ export function WalletStatus({ txPhase, signerLabel, signature, explorerUrl, err
       body = (
         <>
           <p>
-            {identity} is shown as the organizer. {signerLabel === "Devnet demo signer" ? "Signing is done by the devnet demo signer; your wallet is not asked to sign." : "Sample data: no transaction is sent."}
+            {identity} is shown as the organizer. {signerLabel === "Devnet demo signer" ? "Signing is done by the devnet demo signer; your wallet is not asked to sign." : "Your wallet is not asked to sign."}
           </p>
           <Button size="sm" variant="ghost" className="mt-2" onClick={() => disconnect().catch(() => undefined)}>
             Disconnect
@@ -188,7 +188,8 @@ export function WalletStatus({ txPhase, signerLabel, signature, explorerUrl, err
 
   return (
     <div className={cn("rounded-none bg-surface p-4 text-sm leading-relaxed text-foreground", className)} data-wallet-state={state} aria-live="polite">
-      <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">{signerLabel}</p>
+      {/* The page header already says once whether this is sample data; the box just names itself. */}
+      <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">{signerLabel === "Devnet demo signer" ? signerLabel : "Wallet"}</p>
       <div className="mt-2">{body}</div>
     </div>
   );

@@ -219,7 +219,8 @@ async function MarketResult({ m }: { m: RainMarket }) {
     }
   }
   const startBalance = liveBalance ?? 112.4;
-  const balanceLabel = liveBalance !== null ? "Devnet demo signer balance" : "Sample data";
+  // The page header already says this market is a sample record; the label stays plain.
+  const balanceLabel = liveBalance !== null ? "Devnet demo signer balance" : "Example organizer balance";
 
   const observed = obs?.mm ?? m.observedMm;
   return (

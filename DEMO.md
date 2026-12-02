@@ -35,7 +35,7 @@
 - Step 4: real `components/hedge-flow.tsx` (`membersAbove`, `seedPrice`); fallback in the same file: the same empty and error branches as step 3, since it reads the cached ensemble.
 - Step 5: real `lib/adapter-real.ts` (`realAdapter.openMarket`, `realAdapter.buy`, custom seed first); fallback in the same file: the swap-pulled standard market (`open_fallback`), and `lib/adapter-select.ts` picks `fakeAdapter` without a signer.
 - Step 6: real `app/result/[id]/page.tsx` (`fetchObservedPrecip`); fallback in the same file: the seed `observedMm` when the live read fails. Outcome is seed data.
-- Step 7: real `lib/adapter-real.ts` (`realAdapter.claim`, `claim_real`); fallback in the same function: `claim_fallback` delegating to `fakeAdapter.claim` with the reason in the note. Balance: real `lib/solana.ts` `readUsdcBalance`, fallback 112.40 "Sample data" in `app/result/[id]/page.tsx`.
+- Step 7: real `lib/adapter-real.ts` (`realAdapter.claim`, `claim_real`); fallback in the same function: `claim_fallback` delegating to `fakeAdapter.claim` with the reason in the note. Balance: real `lib/solana.ts` `readUsdcBalance`, fallback 112.40 "Example organizer balance" in `app/result/[id]/page.tsx`.
 
 - Step 8: real `app/hedge/[step]/page.tsx` (`BoardData`: `getAdapter().listMarkets()` plus `fetchForecastSeed` per open market, `boardRow` in `lib/data.ts`); fallback in the same file: a failed recount keeps the seed `modelNow` ("Seed forecast"), a failed list renders `ErrorState` with "Load the board again", no open markets renders `EmptyState` with a link to `/hedge/venue` (`components/market-board.tsx`).
 
