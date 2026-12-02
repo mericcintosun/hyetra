@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { claimWinnings } from "@/lib/pmamm";
+import { postJson } from "@/lib/api";
+import type { AdapterResult } from "@/lib/types";
 
 /** Share control for a result page: native share sheet when present, clipboard otherwise. */
 export function ShareResult({ title }: { title: string }) {
@@ -30,22 +31,27 @@ export function ShareResult({ title }: { title: string }) {
 }
 
 /** Claim for the winning side. The balance animates from the adapter result. */
-export function ClaimPanel({ marketAddress, payout, startBalance }: { marketAddress: string | null; payout: number; startBalance: number }) {
+export function ClaimPanel({ marketId, payout, startBalance }: { marketId: string; payout: number; startBalance: number }) {
   const [balance, setBalance] = useState(startBalance);
   const [state, setState] = useState<"idle" | "claiming" | "done">("idle");
   const [note, setNote] = useState("");
 
   async function claim() {
     setState("claiming");
-    const r = await claimWinnings(marketAddress);
-    setBalance(startBalance + payout);
-    setNote(r.note);
-    setState("done");
+    try {
+      const r = await postJson<AdapterResult>(`/api/markets/${encodeURIComponent(marketId)}/claim`, {});
+      setBalance(startBalance + payout);
+      setNote(r.note);
+      setState("done");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : "Claim failed. Try again.");
+      setState("idle");
+    }
   }
 
   return (
     <div className="bg-primary p-6 text-primary-foreground sm:p-8">
-      <p className="text-sm font-semibold">Organizer wallet, devnet USDC</p>
+      <p className="text-sm font-semibold">Organizer wallet, devnet USDC (simulated until the wallet is wired)</p>
       <p className="mt-2 font-display text-4xl">{balance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
       <div className="mt-6 flex flex-wrap items-center gap-4">
         <Button variant="secondary" disabled={state !== "idle"} onClick={claim}>

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { SceneSlot } from "@/components/scene-slot";
 import type { GaugePalette } from "@/components/rain-gauge-canvas";
-import { openMarkets } from "@/lib/data";
+import type { RainMarket } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function GaugeFallback() {
@@ -51,8 +51,8 @@ const pct = (p: number) => `${Math.round(p * 100)}%`;
  * holds one marker per ensemble member, raised and inked when that run rains past
  * the threshold. Picking another venue refills the gauge.
  */
-export function RainGaugeStage() {
-  const [selectedId, setSelectedId] = useState(openMarkets[0].id);
+export function RainGaugeStage({ markets: openMarkets }: { markets: RainMarket[] }) {
+  const [selectedId, setSelectedId] = useState(openMarkets[0]?.id ?? "");
   const [palette, setPalette] = useState<GaugePalette | null>(null);
   const [webgl, setWebgl] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -68,6 +68,19 @@ export function RainGaugeStage() {
   }, []);
 
   const m = openMarkets.find((x) => x.id === selectedId) ?? openMarkets[0];
+  if (!m) {
+    return (
+      <div className="flex flex-col gap-6">
+        <GaugeFallback />
+        <div className="bg-background p-5 sm:p-6">
+          <p className="text-lg leading-snug">No open market to fill the gauge yet. Price a hedge and yours fills it first.</p>
+          <Link href="/hedge/venue" className="mt-3 inline-block text-sm font-semibold underline decoration-primary decoration-2 underline-offset-4">
+            Price a hedge
+          </Link>
+        </div>
+      </div>
+    );
+  }
   const p = m.membersAbove / m.members;
 
   return (

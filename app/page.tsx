@@ -4,14 +4,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RainGaugeStage } from "@/components/rain-gauge-stage";
 import { SceneSlot } from "@/components/scene-slot";
-import { GAP_ALERT, modelGap, openMarkets, settledMarkets } from "@/lib/data";
+import { getAdapter } from "@/lib/adapter";
+import { GAP_ALERT, modelGap } from "@/lib/data";
 import { FLOW_STEPS } from "@/lib/flow";
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 const fmtDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-export default function Home() {
-  const lastSettled = settledMarkets[0];
+export default async function Home() {
+  const all = await getAdapter().listMarkets();
+  const openMarkets = all.filter((m) => m.status === "open");
+  const lastSettled = all.find((m) => m.status !== "open");
   const totalVolume = openMarkets.reduce((a, m) => a + m.volumeUsdc, 0);
 
   return (
@@ -34,7 +37,7 @@ export default function Home() {
             </div>
           </div>
           <div className="hyetra-stack-cut bg-primary px-5 pb-14 pt-16 sm:px-8 lg:w-[56%] lg:bg-transparent lg:py-16 lg:pl-20">
-            <RainGaugeStage />
+            <RainGaugeStage markets={openMarkets} />
           </div>
         </div>
       </section>
@@ -90,6 +93,15 @@ export default function Home() {
       {/* Open markets: model probability next to the pm-AMM price. */}
       <section id="markets" className="mx-auto mt-28 max-w-7xl scroll-mt-24 px-5 sm:px-8">
         <h2 className="text-3xl leading-tight sm:text-5xl">Open markets</h2>
+        {openMarkets.length === 0 ? (
+          <div className="mt-10 bg-surface p-8">
+            <p className="max-w-[60ch] text-lg">No venue has an open market right now. Price a hedge for yours and it becomes the first one on this list.</p>
+            <Button asChild className="mt-6">
+              <Link href="/hedge/venue">Price a hedge</Link>
+            </Button>
+          </div>
+        ) : (
+        <>
         <p className="mt-5 max-w-[68ch] text-muted-foreground">
           {openMarkets.length} venues are open right now with {totalVolume.toLocaleString("en-US")} USDC traded. When the forecast
           moves and the price lags by {Math.round(GAP_ALERT * 100)} points or more, the row says so. That gap is where traders take
@@ -123,9 +135,12 @@ export default function Home() {
             );
           })}
         </ul>
+        </>
+        )}
       </section>
 
       {/* Settlement. */}
+      {lastSettled && (
       <section className="mx-auto mt-28 max-w-7xl px-5 sm:px-8">
         <div className="flex flex-col gap-12 lg:flex-row lg:items-center">
           <div className="lg:w-1/2">
@@ -144,6 +159,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      )}
     </>
   );
 }

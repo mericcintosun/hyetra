@@ -7,9 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { venueShortcuts } from "@/lib/data";
+import { postJson } from "@/lib/api";
 import { DEFAULT_L0, FLOW_STEPS, flowQuery, type FlowState, type StepSlug } from "@/lib/flow";
-import { buyYes, costToCover, daysUntil, effectiveLiquidity, openForecastSeededMarket } from "@/lib/pmamm";
+import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
+import type { AdapterResult, OpenMarketInput, OpenMarketResult, VenueShortcut } from "@/lib/types";
 import { fetchEnsembleDay, gridCellKm, membersAbove, searchPlaces, type EnsembleDay, type Place } from "@/lib/weather";
 import { cn } from "@/lib/utils";
 
@@ -76,22 +77,25 @@ function MemberBars({ totals, threshold }: { totals: number[]; threshold: number
   const sorted = [...totals].sort((a, b) => a - b);
   const max = Math.max(...sorted, threshold * 1.4, 1);
   return (
-    <div className="relative mt-4 flex h-40 items-end gap-[2px] bg-background p-2" aria-hidden>
-      <div className="absolute inset-x-0 border-t-2 border-dashed border-foreground" style={{ bottom: `calc(${(threshold / max) * 100}% * 0.94 + 0.5rem)` }} />
-      {sorted.map((t, i) => (
-        <div key={i} className={cn("flex-1", t > threshold ? "bg-foreground" : "bg-deep")} style={{ height: `${Math.max((t / max) * 94, 1.5)}%` }} />
-      ))}
+    <div className="mt-4 overflow-x-auto">
+      <div className="relative flex h-40 min-w-[16rem] items-end gap-[2px] bg-background p-2" aria-hidden>
+        <div className="absolute inset-x-0 border-t-2 border-dashed border-foreground" style={{ bottom: `calc(${(threshold / max) * 100}% * 0.94 + 0.5rem)` }} />
+        {sorted.map((t, i) => (
+          <div key={i} className={cn("flex-1", t > threshold ? "bg-foreground" : "bg-deep")} style={{ height: `${Math.max((t / max) * 94, 1.5)}%` }} />
+        ))}
+      </div>
     </div>
   );
 }
 
-export function HedgeFlow({ step, initial }: { step: StepSlug; initial: FlowState }) {
+export function HedgeFlow({ step, initial, venueShortcuts }: { step: StepSlug; initial: FlowState; venueShortcuts: VenueShortcut[] }) {
   const router = useRouter();
   const [s, setS] = useState<FlowState>(initial);
   const [query, setQuery] = useState(initial.venue);
   const [places, setPlaces] = useState<Place[]>([]);
   const [searchState, setSearchState] = useState<"idle" | "loading" | "error">("idle");
   const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
 
   const ens = useEnsemble(s.lat, s.lon, s.date);
   const idx = FLOW_STEPS.findIndex((x) => x.slug === step);
@@ -139,19 +143,27 @@ export function HedgeFlow({ step, initial }: { step: StepSlug; initial: FlowStat
 
   async function openAndHedge() {
     if (!pricing?.quote || s.lat === null || s.lon === null) return;
-    setBusy("Opening the market at the forecast price");
-    const opened = await openForecastSeededMarket({ venue: s.venue, lat: s.lat, lon: s.lon, date: s.date, thresholdMm: s.mm, seedPrice: pricing.p, L0: DEFAULT_L0 });
-    setBusy("Buying YES cover");
-    await buyYes(opened.marketAddress, pricing.quote.usdcIn);
-    const extra = new URLSearchParams({
-      p: pricing.p.toFixed(4),
-      above: String(pricing.above),
-      total: String(pricing.total),
-      cost: pricing.quote.usdcIn.toFixed(2),
-      yes: pricing.quote.yesOut.toFixed(2),
-      sim: opened.simulated ? "1" : "0",
-    });
-    router.push(`/result/draft?${q}&${extra.toString()}`);
+    const quote = pricing.quote;
+    setActionError("");
+    try {
+      setBusy("Opening the market at the forecast price");
+      const input: OpenMarketInput = { venue: s.venue, lat: s.lat, lon: s.lon, date: s.date, thresholdMm: s.mm, seedPrice: pricing.p, L0: DEFAULT_L0 };
+      const opened = await postJson<OpenMarketResult>("/api/markets/open", input);
+      setBusy("Buying YES cover");
+      const bought = await postJson<AdapterResult>(`/api/markets/${encodeURIComponent(opened.marketAddress ?? "draft")}/buy`, { usdcIn: quote.usdcIn });
+      const extra = new URLSearchParams({
+        p: pricing.p.toFixed(4),
+        above: String(pricing.above),
+        total: String(pricing.total),
+        cost: quote.usdcIn.toFixed(2),
+        yes: quote.yesOut.toFixed(2),
+        sim: opened.simulated || bought.simulated ? "1" : "0",
+      });
+      router.push(`/result/draft?${q}&${extra.toString()}`);
+    } catch (e) {
+      setBusy(null);
+      setActionError(e instanceof Error ? e.message : "The market could not be opened.");
+    }
   }
 
   const cell = s.lat !== null ? gridCellKm(s.lat) : null;
@@ -272,6 +284,16 @@ export function HedgeFlow({ step, initial }: { step: StepSlug; initial: FlowStat
               </Button>
             )}
           </div>
+          {!next && (
+            <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
+              Simulated for now: the market open and the buy run through a mocked adapter. No wallet is asked and no transaction is sent.
+            </p>
+          )}
+          {actionError && (
+            <p role="alert" className="mt-4 text-sm text-bad">
+              {actionError}
+            </p>
+          )}
         </div>
 
         {/* Live preview of the outcome so far. */}

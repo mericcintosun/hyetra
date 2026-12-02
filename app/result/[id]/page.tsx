@@ -5,10 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClaimPanel, ShareResult } from "@/components/result-actions";
-import { getMarket, GAP_ALERT, modelGap, type RainMarket } from "@/lib/data";
+import { getAdapter } from "@/lib/adapter";
+import { GAP_ALERT, modelGap } from "@/lib/data";
 import { flowQuery, parseFlow } from "@/lib/flow";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
 import { explorerUrl, readMarketAccount, rpcLabel, type MarketAccount } from "@/lib/solana";
+import type { RainMarket } from "@/lib/types";
 import { fetchObservedPrecip, type Observation } from "@/lib/weather";
 
 type Params = Promise<{ id: string }>;
@@ -20,8 +22,8 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { id } = await params;
-  const m = getMarket(id);
-  return { title: m ? `${m.city}, ${m.date}: rain market | Hyetra` : "Your rain hedge | Hyetra" };
+  const m = id === "draft" ? null : await getAdapter().getMarket(id);
+  return { title: m ? `${m.city}, ${m.date}: rain market` : "Your rain hedge" };
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -66,7 +68,7 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
         <Fact label="Settles on">{flow.date}, Open-Meteo daily total</Fact>
       </div>
       <p className="mt-8 max-w-[68ch] text-sm text-muted-foreground">
-        The market open and the buy ran through the mocked adapters in lib/pmamm.ts. Once the pm-AMM SDK and a wallet are wired, this page shows the market
+        The market open and the buy ran through the fake adapter in lib/adapter.ts. Once the pm-AMM SDK and a wallet are wired, this page shows the market
         address and both transaction signatures.
       </p>
       <div className="mt-10 flex flex-wrap gap-4">
@@ -154,14 +156,18 @@ async function MarketResult({ m }: { m: RainMarket }) {
             </p>
             {obs && (
               <>
-                <a href={obs.url} target="_blank" rel="noreferrer" className="mt-4 block break-all text-sm underline decoration-primary decoration-2 underline-offset-4">{obs.url}</a>
-                <pre className="mt-4 max-h-72 overflow-auto whitespace-pre-wrap break-all bg-surface p-4 font-sans text-xs leading-relaxed">{JSON.stringify(obs.raw, null, 2)}</pre>
+                <div className="mt-4 overflow-x-auto">
+                  <a href={obs.url} target="_blank" rel="noreferrer" className="block break-all text-sm underline decoration-primary decoration-2 underline-offset-4">{obs.url}</a>
+                </div>
+                <div className="mt-4 overflow-x-auto">
+                  <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all bg-surface p-4 font-sans text-xs leading-relaxed">{JSON.stringify(obs.raw, null, 2)}</pre>
+                </div>
               </>
             )}
           </div>
           <div className="lg:w-1/2">
             {m.status === "resolved-yes" ? (
-              <ClaimPanel marketAddress={m.marketAddress ?? null} payout={m.organizerLossUsdc} startBalance={112.4} />
+              <ClaimPanel marketId={m.id} payout={m.organizerLossUsdc} startBalance={112.4} />
             ) : (
               <Card>
                 <CardHeader><CardTitle className="text-2xl">It stayed dry enough</CardTitle></CardHeader>
@@ -172,7 +178,7 @@ async function MarketResult({ m }: { m: RainMarket }) {
         </div>
       )}
 
-      <p className="mt-12 max-w-[68ch] text-sm text-muted-foreground">
+      <p className="mt-12 max-w-[68ch] break-all text-sm text-muted-foreground">
         {account
           ? `On chain via ${rpcLabel()}: account ${account.address} holds ${account.dataBytes} bytes, owned by ${account.owner}.`
           : m.marketAddress
@@ -189,7 +195,7 @@ async function MarketResult({ m }: { m: RainMarket }) {
 export default async function ResultPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { id } = await params;
   if (id === "draft") return <DraftResult sp={await searchParams} />;
-  const m = getMarket(id);
+  const m = await getAdapter().getMarket(id);
   if (!m) notFound();
   return <MarketResult m={m} />;
 }
