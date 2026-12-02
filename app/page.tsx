@@ -25,17 +25,22 @@ export default async function Home() {
         <div aria-hidden className="hyetra-diagonal absolute inset-y-0 right-0 hidden w-[58%] bg-primary lg:block" />
         <div className="relative mx-auto max-w-7xl lg:flex lg:min-h-[calc(100vh-4rem)] lg:items-center">
           <div className="hyetra-enter px-5 pb-16 pt-14 sm:px-8 lg:w-[44%] lg:py-24">
-            <h1 className="text-[2.6rem] leading-[1.02] sm:text-6xl lg:text-[4.6rem]">Rain on your date? Get paid for it.</h1>
+            <p className="text-sm font-bold uppercase tracking-[0.12em]">Hyetra, rain cover for outdoor event organizers</p>
+            <h1 className="mt-5 text-[2.6rem] leading-[1.02] sm:text-6xl lg:text-[4.6rem]">Rain on your date? Get paid for it.</h1>
             <p className="mt-8 max-w-[34rem] text-lg leading-relaxed">
-              Hyetra sells a rain hedge for one venue on one day. The price comes from 51 weather forecast runs, the market
-              lives on Solana, and the payout follows the rain that actually fell.
+              Pick a venue, a day and a rain line. Hyetra counts the 51 ECMWF ensemble runs from Open-Meteo live, opens a pm-AMM market on Solana
+              devnet at that share (19 of 51 runs over 5 mm opens at 37%), and quotes what 400 USDC of cover costs. Settlement reads seed data in this
+              build.
             </p>
             <div className="mt-10 flex flex-wrap items-center gap-5">
               <Button asChild size="lg">
                 <Link href="/hedge/venue">Price my rain hedge</Link>
               </Button>
-              <span className="text-sm text-muted-foreground">Four short steps. You see the price before any wallet asks for anything.</span>
+              <Button asChild variant="outline">
+                <Link href="/hedge/board">See the market board</Link>
+              </Button>
             </div>
+            <p className="mt-5 text-sm text-muted-foreground">Four short steps. Your wallet is never asked to sign.</p>
           </div>
           <div className="hyetra-stack-cut bg-primary px-5 pb-14 pt-16 sm:px-8 lg:w-[56%] lg:bg-transparent lg:py-16 lg:pl-20">
             <RainGaugeStage markets={openMarkets} />
@@ -93,7 +98,12 @@ export default async function Home() {
 
       {/* Open markets: model probability next to the pm-AMM price. */}
       <section id="markets" className="mx-auto mt-28 max-w-7xl scroll-mt-24 px-5 sm:px-8">
-        <h2 className="text-3xl leading-tight sm:text-5xl">Open markets</h2>
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <h2 className="text-3xl leading-tight sm:text-5xl">Open markets</h2>
+          <Button asChild variant="outline">
+            <Link href="/hedge/board">Recount on the market board</Link>
+          </Button>
+        </div>
         {openMarkets.length === 0 ? (
           <EmptyState
             className="mt-10"
@@ -105,9 +115,9 @@ export default async function Home() {
         ) : (
         <>
         <p className="mt-5 max-w-[68ch] text-muted-foreground">
-          {openMarkets.length} venues are open right now with {totalVolume.toLocaleString("en-US")} USDC traded. When the forecast
-          moves and the price lags by {Math.round(GAP_ALERT * 100)} points or more, the row says so. That gap is where traders take
-          the other side of a hedge.
+          {openMarkets.length} venues are open right now with {totalVolume.toLocaleString("en-US")} USDC traded (seed records). When the
+          forecast moves and the price lags by {Math.round(GAP_ALERT * 100)} points or more, the row says so. This list shows the stored
+          forecast; the market board counts the runs again live.
         </p>
         <ul className="mt-10 divide-y divide-border border-y border-border">
           {openMarkets.map((m) => {
@@ -154,6 +164,9 @@ export default async function Home() {
               On {fmtDate(lastSettled.date)} Open-Meteo recorded {lastSettled.observedMm} mm over {lastSettled.city}. The threshold was{" "}
               {lastSettled.thresholdMm} mm, so every YES token on the {lastSettled.event.toLowerCase()} market redeemed for 1 USDC and{" "}
               {lastSettled.organizer} got their {lastSettled.organizerLossUsdc} USDC back.
+            </p>
+            <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
+              Seed record: the rainfall is read live from Open-Meteo, the YES or NO outcome is fixture data until the resolver ships.
             </p>
             <Button asChild variant="outline" className="mt-8">
               <Link href={`/result/${lastSettled.id}`}>See the settlement proof</Link>
