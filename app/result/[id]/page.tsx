@@ -5,11 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClaimPanel, ShareResult } from "@/components/result-actions";
+import { EmptyState } from "@/components/state-blocks";
 import { adapterNote, getAdapter } from "@/lib/adapter";
 import { GAP_ALERT, modelGap } from "@/lib/data";
 import { flowQuery, parseFlow } from "@/lib/flow";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
-import { explorerTxUrl, explorerUrl, readMarketAccount, rpcLabel, type MarketAccount } from "@/lib/solana";
+import { explorerTxUrl, explorerUrl, readMarketAccount, readUsdcBalance, rpcLabel, type MarketAccount } from "@/lib/solana";
 import type { RainMarket, ResultSource } from "@/lib/types";
 import { fetchObservedPrecip, type Observation } from "@/lib/weather";
 
@@ -73,9 +74,12 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
   if (!flow.venue || !Number.isFinite(p) || !Number.isFinite(cost)) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-24 sm:px-8">
-        <h1 className="text-4xl">No hedge here yet.</h1>
-        <p className="mt-4 text-muted-foreground">This link is missing its venue or price. Start the flow and the result will land here.</p>
-        <Button asChild className="mt-8"><Link href="/hedge/venue">Price a hedge</Link></Button>
+        <EmptyState
+          title="No hedge here yet."
+          body="This link is missing its venue or price. Start the flow and the result will land here."
+          href="/hedge/venue"
+          cta="Price a hedge"
+        />
       </div>
     );
   }
@@ -109,7 +113,7 @@ async function DraftResult({ sp }: { sp: Record<string, string | string[] | unde
             {seedMode === "swap-pulled"
               ? "Opened as a standard pm-AMM market and pulled to the forecast price by its first swap."
               : "Opened as a custom seed pm-AMM market at the forecast price."}{" "}
-            Signed by the devnet demo signer through {rpcLabel()}. Resolve and claim are simulated on seed data in this build.
+            Signed by the devnet demo signer through {rpcLabel()}. Resolution reads seed data in this build; the claim is real only once a market is resolved on chain.
           </p>
         </div>
       ) : (
@@ -150,6 +154,17 @@ async function MarketResult({ m }: { m: RainMarket }) {
       account = null;
     }
   }
+
+  // Claim balance: in real mode the demo signer's mUSDC balance, read server side (null on
+  // a missing account or a failed read). Fake mode, or a failed read, keeps the sample 112.40.
+  const adapter = getAdapter();
+  let liveBalance: number | null = null;
+  if (m.status === "resolved-yes" && adapter.mode === "real") {
+    const owner = adapter.signerAddress();
+    liveBalance = owner ? await readUsdcBalance(owner) : null;
+  }
+  const startBalance = liveBalance ?? 112.4;
+  const balanceLabel = liveBalance !== null ? "Devnet demo signer balance" : "Sample data";
 
   const observed = obs?.mm ?? m.observedMm;
   return (
@@ -220,7 +235,7 @@ async function MarketResult({ m }: { m: RainMarket }) {
           </div>
           <div className="lg:w-1/2">
             {m.status === "resolved-yes" ? (
-              <ClaimPanel marketId={m.id} payout={m.organizerLossUsdc} startBalance={112.4} />
+              <ClaimPanel marketId={m.id} payout={m.organizerLossUsdc} startBalance={startBalance} balanceLabel={balanceLabel} adapterMode={adapter.mode} />
             ) : (
               <Card>
                 <CardHeader><CardTitle className="text-2xl">It stayed dry enough</CardTitle></CardHeader>

@@ -1,8 +1,9 @@
 // Solana reads for Hyetra, server side only (about page, result page, real adapter).
 // Keyed path: HELIUS_RPC_URL (server-only). Keyless path: the public devnet endpoint.
 // All values come from lib/config.ts; this file never reads process.env.
+import { getAccount, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Connection, PublicKey, type ConnectionConfig } from "@solana/web3.js";
-import { EXPLORER_CLUSTER, PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, RPC_LABEL, SERVER_RPC_URL } from "@/lib/config";
+import { EXPLORER_CLUSTER, MUSDC_DECIMALS, MUSDC_MINT, PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, RPC_LABEL, SERVER_RPC_URL } from "@/lib/config";
 import { boundedFetch } from "@/lib/net";
 
 export function rpcLabel(): "Helius devnet" | "public devnet" {
@@ -57,6 +58,21 @@ export async function readMarketAccount(address: string): Promise<MarketAccount 
   if (!info) return null;
   // Not decoded yet: live market list decoding with the pm-AMM IDL is a later phase.
   return { address, lamports: info.lamports, dataBytes: info.data.length, owner: info.owner.toBase58() };
+}
+
+/**
+ * The mUSDC balance of `owner`'s associated token account, through getConnection()
+ * (bounded fetch, one retry). Returns null when the account does not exist or the read
+ * fails, so a page render never throws on it.
+ */
+export async function readUsdcBalance(owner: string): Promise<number | null> {
+  try {
+    const ata = getAssociatedTokenAddressSync(new PublicKey(MUSDC_MINT), new PublicKey(owner));
+    const acc = await getAccount(getConnection(), ata, "confirmed");
+    return Number(acc.amount) / 10 ** MUSDC_DECIMALS;
+  } catch {
+    return null;
+  }
 }
 
 const clusterQuery = () => (EXPLORER_CLUSTER === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(EXPLORER_CLUSTER)}`);

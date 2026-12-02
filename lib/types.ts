@@ -89,6 +89,9 @@ export interface AdapterResult {
   /** Explorer link for the signature, null when nothing was sent. */
   explorerUrl: string | null;
   note: string;
+  /** Claim only: the signer's mUSDC balance before and after a real claim; null or absent when simulated. */
+  balanceBefore?: number | null;
+  balanceAfter?: number | null;
 }
 
 export interface OpenMarketResult extends AdapterResult {

@@ -3,7 +3,8 @@
 // interface and no page file changes between them.
 //
 // Verbs mirror the DEMO.md steps: open (step 5), buy (step 5), resolve (step 6,
-// read from seed until the resolver script lands), claim (step 7).
+// read from seed until the resolver script lands), claim (step 7, real on devnet for a
+// resolved market address, labelled simulated fallback otherwise).
 // The real adapter lives in lib/adapter-real.ts and is imported only by
 // lib/adapter-select.ts; getAdapter() is re-exported from there.
 import { getMarket, markets } from "@/lib/data";
@@ -19,6 +20,8 @@ export interface MarketAdapter {
   openMarket(input: OpenMarketInput): Promise<OpenMarketResult>;
   buy(marketId: string | null, usdcIn: number): Promise<AdapterResult>;
   claim(marketId: string | null): Promise<AdapterResult>;
+  /** Public address of the signer that runs the actions, null when nothing signs (fake mode). Never the key. */
+  signerAddress(): string | null;
 }
 
 /** Seed data plus the three mocked actions in lib/pmamm.ts. Every result says simulated, source "sample". */
@@ -38,6 +41,9 @@ export const fakeAdapter: MarketAdapter = {
   },
   claim(marketId) {
     return claimWinnings(marketId);
+  },
+  signerAddress() {
+    return null;
   },
 };
 

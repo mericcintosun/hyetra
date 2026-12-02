@@ -2,9 +2,10 @@
 // server-held demo signer (no visitor wallet in Phase 2). Server only. The only
 // importer is lib/adapter-select.ts; no page or component may import this file.
 //
-// What is real here: openMarket and buy. What is not: claim delegates to the
-// fixture path and stays labelled simulated; listMarkets and getMarket return the
-// seed markets plus the markets this process opened (no account decoding yet).
+// What is real here: openMarket, buy, and claim for a resolved on-chain market
+// address (claim falls back to the labelled fixture path for seed ids, unresolved
+// markets or a failed call). listMarkets and getMarket return the seed markets plus
+// the markets this process opened (no account decoding yet).
 //
 // SDK SHAPE. `@pm-amm/sdk` and `@anchor-lang/core` are loaded with a dynamic
 // import and read through the narrow interfaces below, because their exact types
@@ -14,7 +15,8 @@
 //   PmAmmClient.fromProvider(provider, programId: PublicKey, usdcMint: PublicKey)
 //   client.send.createMarket(args) -> { signature, market } (or a bare signature string)
 //   client.send.swap(args)         -> { signature } (or a bare signature string)
-//   client.fetchMarket(market)     -> { yesMint, noMint } (optional, used for token accounts)
+//   client.fetchMarket(market)     -> { yesMint, noMint, resolved | status | outcome } (optional)
+//   client.send.claimWinnings({ market }) -> { signature } (or a bare signature string), unverified
 import {
   Keypair,
   LAMPORTS_PER_SOL,
@@ -433,9 +435,81 @@ export const realAdapter: MarketAdapter = {
     };
   },
 
-  async claim(marketId) {
-    // Claim stays on fixtures in Phase 2 (DEMO.md step 7). The result says simulated.
-    log("claim_fixture");
-    return fakeAdapter.claim(marketId);
+  async claim(marketId): Promise<AdapterResult> {
+    // DEMO.md step 7. Real path: a base58 market address, resolved on chain, and an SDK
+    // that exposes send.claimWinnings. Every other case takes the labelled fallback below.
+    const fallback = async (code: string, why: string): Promise<AdapterResult> => {
+      log("claim_fallback", { code });
+      const r = await fakeAdapter.claim(marketId);
+      return { ...r, note: `${why} ${r.note}` };
+    };
+
+    if (!marketId || seedMarket(marketId)) return fallback("seed", "Seed market, settlement is simulated.");
+    const market = BASE58_ADDRESS.test(marketId) ? toKey(marketId) : null;
+    if (!market) return fallback("not_address", "Not a market address, so settlement is simulated.");
+
+    const started = Date.now();
+    const c = await ctx(); // not_configured propagates: the deployment has no usable signer.
+    if (typeof c.client.send?.claimWinnings !== "function") {
+      return fallback("sdk_no_claim", "The installed pm-AMM SDK has no claimWinnings, so this claim is simulated.");
+    }
+    if ((await resolvedOnChain(c, market)) === false) {
+      return fallback("not_resolved", "This market is not resolved on chain yet, so this claim is simulated.");
+    }
+
+    const balanceBefore = await usdcBalance(c);
+    let res: unknown;
+    try {
+      res = await sdkCall(c, "claimWinnings", { market }, "Claiming on devnet failed.");
+    } catch (e) {
+      if (e instanceof CoreError && e.code === "not_configured") throw e;
+      return fallback("claim_failed", "The on-chain claim did not go through, so this claim is simulated.");
+    }
+    const balanceAfter = await usdcBalance(c);
+    const signature = signatureOf(res);
+    log("claim_real", { market: market.toBase58(), ms: Date.now() - started });
+    return {
+      simulated: false,
+      source: "devnet",
+      signature,
+      explorerUrl: signature ? explorerTxUrl(signature) : null,
+      balanceBefore,
+      balanceAfter,
+      note: `Claimed on devnet, signed by the devnet demo signer. Balance ${balanceBefore.toFixed(2)} to ${balanceAfter.toFixed(2)} mUSDC.`,
+    };
+  },
+
+  signerAddress() {
+    try {
+      return demoSigner().publicKey.toBase58();
+    } catch {
+      return null;
+    }
   },
 };
+
+const BASE58_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+/**
+ * true or false when the market account says so, null when it cannot tell (no
+ * fetchMarket, or an unknown shape). Reads the assumed flags `resolved`, `isResolved`,
+ * `outcome` and `status`; reconcile with the installed SDK types (see the header).
+ */
+async function resolvedOnChain(c: Ctx, market: PublicKey): Promise<boolean | null> {
+  if (typeof c.client.fetchMarket !== "function") return null;
+  let acc: unknown;
+  try {
+    acc = await c.client.fetchMarket.call(c.client, market);
+  } catch {
+    return null;
+  }
+  if (!acc || typeof acc !== "object") return null;
+  const r = acc as Record<string, unknown>;
+  if (typeof r.resolved === "boolean") return r.resolved;
+  if (typeof r.isResolved === "boolean") return r.isResolved;
+  const status = r.status;
+  if (typeof status === "string") return /resolved|settled/i.test(status);
+  if (status && typeof status === "object") return Object.keys(status).some((k) => /resolved|settled/i.test(k));
+  if ("outcome" in r) return r.outcome !== null && r.outcome !== undefined;
+  return null;
+}
