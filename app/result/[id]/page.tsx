@@ -1,0 +1,195 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ClaimPanel, ShareResult } from "@/components/result-actions";
+import { getMarket, GAP_ALERT, modelGap, type RainMarket } from "@/lib/data";
+import { flowQuery, parseFlow } from "@/lib/flow";
+import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
+import { explorerUrl, readMarketAccount, rpcLabel, type MarketAccount } from "@/lib/solana";
+import { fetchObservedPrecip, type Observation } from "@/lib/weather";
+
+type Params = Promise<{ id: string }>;
+type Search = Promise<Record<string, string | string[] | undefined>>;
+
+const pct = (p: number) => `${Math.round(p * 100)}%`;
+const usdc = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { id } = await params;
+  const m = getMarket(id);
+  return { title: m ? `${m.city}, ${m.date}: rain market | Hyetra` : "Your rain hedge | Hyetra" };
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="bg-surface p-5">
+      <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
+      <div className="mt-2 text-lg">{children}</div>
+    </div>
+  );
+}
+
+async function DraftResult({ sp }: { sp: Record<string, string | string[] | undefined> }) {
+  const flow = parseFlow(sp);
+  const p = Number(one(sp.p));
+  const cost = Number(one(sp.cost));
+  const yes = Number(one(sp.yes));
+  const above = one(sp.above);
+  const total = one(sp.total);
+  if (!flow.venue || !Number.isFinite(p) || !Number.isFinite(cost)) {
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-24 sm:px-8">
+        <h1 className="text-4xl">No hedge here yet.</h1>
+        <p className="mt-4 text-muted-foreground">This link is missing its venue or price. Start the flow and the result will land here.</p>
+        <Button asChild className="mt-8"><Link href="/hedge/venue">Price a hedge</Link></Button>
+      </div>
+    );
+  }
+  return (
+    <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8">
+      <div className="hyetra-enter max-w-4xl">
+        <h1 className="text-4xl leading-tight sm:text-6xl">Your rain hedge for {flow.venue.split(",")[0]}.</h1>
+        <Badge variant="warn" className="mt-6">Simulated adapters, no transaction sent</Badge>
+        <p className="mt-6 max-w-[68ch] text-lg leading-relaxed">
+          {above} of {total} ensemble runs put more than {flow.mm} mm on {flow.date}, so the market opens at {pct(p)}. You pay {usdc(cost)} for{" "}
+          {yes.toFixed(1)} YES. If the observed total passes {flow.mm} mm, each YES redeems for 1 USDC and you get {usdc(yes)} back.
+        </p>
+      </div>
+      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Fact label="Opening price">{pct(p)}</Fact>
+        <Fact label="You pay">{usdc(cost)}</Fact>
+        <Fact label="Paid if it rains">{usdc(yes)}</Fact>
+        <Fact label="Settles on">{flow.date}, Open-Meteo daily total</Fact>
+      </div>
+      <p className="mt-8 max-w-[68ch] text-sm text-muted-foreground">
+        The market open and the buy ran through the mocked adapters in lib/pmamm.ts. Once the pm-AMM SDK and a wallet are wired, this page shows the market
+        address and both transaction signatures.
+      </p>
+      <div className="mt-10 flex flex-wrap gap-4">
+        <ShareResult title={`Rain hedge for ${flow.venue}`} />
+        <Button asChild variant="ghost"><Link href={`/hedge/cover?${flowQuery(flow)}`}>Change the cover</Link></Button>
+      </div>
+    </div>
+  );
+}
+
+async function MarketResult({ m }: { m: RainMarket }) {
+  const settled = m.status !== "open";
+  const days = daysUntil(m.date);
+  const L = effectiveLiquidity(m.liquidityL0, days);
+  const quote = !settled ? costToCover(Math.min(Math.max(m.marketPrice, 0.02), 0.98), L, m.organizerLossUsdc) : null;
+  const gap = modelGap(m);
+
+  let obs: Observation | null = null;
+  let obsError = "";
+  if (settled) {
+    try {
+      obs = await fetchObservedPrecip(m.lat, m.lon, m.date);
+    } catch (e) {
+      obsError = e instanceof Error ? e.message : "Observation request failed";
+    }
+  }
+  let account: MarketAccount | null = null;
+  if (m.marketAddress) {
+    try {
+      account = await readMarketAccount(m.marketAddress);
+    } catch {
+      account = null;
+    }
+  }
+
+  const observed = obs?.mm ?? m.observedMm;
+  return (
+    <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8">
+      <div className="hyetra-enter max-w-4xl">
+        <h1 className="text-4xl leading-tight sm:text-6xl">{m.city}, {new Date(`${m.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}</h1>
+        <Badge className="mt-6" variant={m.status === "open" ? "default" : m.status === "resolved-yes" ? "ink" : "secondary"}>
+          {m.status === "open" ? "Open" : m.status === "resolved-yes" ? "Settled YES" : "Settled NO"}
+        </Badge>
+        <p className="mt-6 max-w-[68ch] text-lg leading-relaxed">
+          {m.event} at {m.venue}, run by {m.organizer}. YES pays 1 USDC per token if more than {m.thresholdMm} mm falls on the grid cell that day. The market opened
+          at {pct(m.membersAbove / m.members)} because {m.membersAbove} of {m.members} ensemble runs said so.
+        </p>
+      </div>
+
+      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Fact label="Model now">{pct(m.modelNow)}</Fact>
+        <Fact label="Market price">{pct(m.marketPrice)}</Fact>
+        <Fact label="Traded">{usdc(m.volumeUsdc)} in {m.trades} trades</Fact>
+        <Fact label="Liquidity">{settled ? "Closed" : `L_eff ${L.toFixed(0)} (${days.toFixed(1)} days left)`}</Fact>
+      </div>
+
+      {!settled && quote && (
+        <div className="mt-12 flex flex-col gap-6 lg:flex-row">
+          <Card className="lg:w-1/2">
+            <CardHeader><CardTitle className="text-2xl">Cover for the organizer</CardTitle></CardHeader>
+            <CardContent className="leading-relaxed">
+              Covering a {usdc(m.organizerLossUsdc)} loss costs {usdc(quote.usdcIn)} right now, an average fill of {pct(quote.avgPrice)}. The buy moves the price from{" "}
+              {pct(quote.priceBefore)} to {pct(quote.priceAfter)}.
+            </CardContent>
+          </Card>
+          <Card className="lg:w-1/2">
+            <CardHeader><CardTitle className="text-2xl">For traders</CardTitle></CardHeader>
+            <CardContent className="leading-relaxed">
+              {Math.abs(gap) >= GAP_ALERT
+                ? `The model says ${pct(m.modelNow)} and the market says ${pct(m.marketPrice)}. If you trust the forecast, ${gap > 0 ? "YES" : "NO"} is the cheap side.`
+                : `Model and market agree within ${Math.round(GAP_ALERT * 100)} points. Selling NO here is a bet that the forecast is right.`}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {settled && (
+        <div className="mt-12 flex flex-col gap-6 lg:flex-row">
+          <div className="lg:w-1/2">
+            <h2 className="text-2xl sm:text-3xl">Settlement proof</h2>
+            <p className="mt-4 max-w-[60ch] leading-relaxed">
+              Observed total: <strong className="font-display text-2xl">{observed} mm</strong> against a {m.thresholdMm} mm line.{" "}
+              {obs ? "Read live from Open-Meteo just now." : `Stored at settlement (live read failed: ${obsError}).`} The resolver is trust based today: it reads
+              this exact URL and calls resolveMarket with the authority key.
+            </p>
+            {obs && (
+              <>
+                <a href={obs.url} target="_blank" rel="noreferrer" className="mt-4 block break-all text-sm underline decoration-primary decoration-2 underline-offset-4">{obs.url}</a>
+                <pre className="mt-4 max-h-72 overflow-auto whitespace-pre-wrap break-all bg-surface p-4 font-sans text-xs leading-relaxed">{JSON.stringify(obs.raw, null, 2)}</pre>
+              </>
+            )}
+          </div>
+          <div className="lg:w-1/2">
+            {m.status === "resolved-yes" ? (
+              <ClaimPanel marketAddress={m.marketAddress ?? null} payout={m.organizerLossUsdc} startBalance={112.4} />
+            ) : (
+              <Card>
+                <CardHeader><CardTitle className="text-2xl">It stayed dry enough</CardTitle></CardHeader>
+                <CardContent className="leading-relaxed">NO holders redeemed at 1 USDC. The organizer lost only the premium and kept the event on.</CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+      )}
+
+      <p className="mt-12 max-w-[68ch] text-sm text-muted-foreground">
+        {account
+          ? `On chain via ${rpcLabel()}: account ${account.address} holds ${account.dataBytes} bytes, owned by ${account.owner}.`
+          : m.marketAddress
+            ? `Could not read ${m.marketAddress} through ${rpcLabel()} just now.`
+            : `Seed record. Open this market on devnet to give it an address; this page then reads it through ${rpcLabel()}.`}{" "}
+        {m.marketAddress && <a href={explorerUrl(m.marketAddress)} className="underline" target="_blank" rel="noreferrer">Explorer</a>}
+      </p>
+
+      <div className="mt-10"><ShareResult title={`Hyetra rain market: ${m.city} on ${m.date}`} /></div>
+    </div>
+  );
+}
+
+export default async function ResultPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+  const { id } = await params;
+  if (id === "draft") return <DraftResult sp={await searchParams} />;
+  const m = getMarket(id);
+  if (!m) notFound();
+  return <MarketResult m={m} />;
+}

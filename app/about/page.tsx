@@ -1,0 +1,105 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { getChainPulse, type ChainPulse } from "@/lib/solana";
+
+export const metadata: Metadata = { title: "Method: how Hyetra prices and settles rain | Hyetra" };
+export const revalidate = 60;
+
+const pieces = [
+  {
+    title: "Open-Meteo ensemble",
+    body: "For your coordinates Hyetra pulls 51 ECMWF IFS ensemble runs of hourly precipitation and sums each run over your local day. The share of runs above your threshold is the probability. No API key, no fixture.",
+  },
+  {
+    title: "pm-AMM by PREDICT",
+    body: "That probability becomes the custom seed price of a binary pm-AMM market. The dynamic pm-AMM shrinks liquidity as L0 times the square root of time left, which is how a fixed-date forecast behaves: uncertainty narrows toward the day, and LP loss stays at a steady rate instead of spiking at the end.",
+  },
+  {
+    title: "Solana",
+    body: "One market per venue per day only makes sense when opening it costs a fraction of a cent. A 5 USDC hedge cannot carry a 3 USDC fee. Markets, trades, settlement and claims all live on chain.",
+  },
+  {
+    title: "Helius RPC",
+    body: "Every read and sendTransaction goes through a Helius devnet endpoint when one is configured. The public endpoint rate-limits market lists, which is exactly what a demo cannot afford.",
+  },
+];
+
+export default async function AboutPage() {
+  let pulse: ChainPulse | null = null;
+  try {
+    pulse = await getChainPulse();
+  } catch {
+    pulse = null;
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8">
+      <div className="hyetra-enter max-w-4xl">
+        <h1 className="text-4xl leading-tight sm:text-6xl">Forecast in, price out, rain settles it.</h1>
+        <p className="mt-6 max-w-[68ch] text-lg leading-relaxed">
+          Hyetra is a small machine with three parts: a weather ensemble that sets the opening price, an automated market maker built for outcomes that end on a
+          fixed date, and an observation that closes the market.
+        </p>
+      </div>
+
+      <div className="mt-14 grid gap-6 md:grid-cols-2">
+        {pieces.map((p) => (
+          <Card key={p.title}>
+            <CardHeader><CardTitle className="text-2xl">{p.title}</CardTitle></CardHeader>
+            <CardContent className="max-w-[65ch] leading-relaxed">{p.body}</CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <section className="mt-20 flex flex-col gap-10 lg:flex-row">
+        <div className="lg:w-1/2">
+          <h2 className="text-3xl leading-tight sm:text-4xl">Why the pm-AMM and not LMSR</h2>
+          <details className="mt-6 max-w-[68ch] leading-relaxed">
+            <summary className="cursor-pointer font-semibold">LMSR and constant product bleed LPs as the date gets close. The pm-AMM was designed not to.</summary>
+            <div className="mt-4 space-y-4 text-muted-foreground">
+              <p>
+                The Paradigm paper models the outcome probability as a Gaussian diffusion that resolves at a known time. A rain total for one day at one place is
+                that process: forecasts sharpen as the day approaches and the answer is known after midnight.
+              </p>
+              <p>
+                With static liquidity, the last days before the event carry most of the arbitrage loss. Scaling liquidity by the square root of time left keeps
+                expected LP loss uniform over the life of the market, so a liquidity provider can price the risk of backing small venue markets.
+              </p>
+              <p>Hyetra computes quotes with the same invariant client side, so the organizer sees cost, average fill and price impact before signing.</p>
+            </div>
+          </details>
+        </div>
+        <div className="lg:w-1/2">
+          <h2 className="text-3xl leading-tight sm:text-4xl">What we trust, out loud</h2>
+          <ul className="mt-6 max-w-[68ch] list-disc space-y-3 pl-5 leading-relaxed">
+            <li>Settlement is trust based: a resolver holding the market authority key reads Open-Meteo and calls resolveMarket. Every decision links the raw response.</li>
+            <li>The ensemble cell is about 25 km across. Price and settlement read the same cell, so the basis risk is visible, not hidden.</li>
+            <li>Hyetra is a market, not an insurance policy. Someone has to take the NO side.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section className="mt-20 bg-primary p-8 text-primary-foreground sm:p-12">
+        <h2 className="text-2xl sm:text-3xl">Devnet, read just now</h2>
+        <p className="mt-4 max-w-[68ch] leading-relaxed">
+          {pulse
+            ? `Through ${pulse.rpc} the cluster is at slot ${pulse.slot.toLocaleString("en-US")}. ${
+                pulse.pmAmmProgram
+                  ? `The pm-AMM program ${pulse.pmAmmProgram.id} ${pulse.pmAmmProgram.executable ? "is deployed and executable" : "was not found as an executable account"}.`
+                  : "Set NEXT_PUBLIC_PMAMM_PROGRAM_ID to check the pm-AMM program as well."
+              } ${
+                pulse.registry
+                  ? `The Hyetra settlement registry ${pulse.registry.id} ${pulse.registry.executable ? "is deployed" : "was not found"}.`
+                  : "The Hyetra settlement registry has not been deployed yet."
+              }`
+            : "The devnet read failed this time. The page retries every minute."}
+        </p>
+        <Button asChild variant="secondary" className="mt-8">
+          <Link href="/hedge/venue">Price a hedge for your venue</Link>
+        </Button>
+      </section>
+    </div>
+  );
+}
