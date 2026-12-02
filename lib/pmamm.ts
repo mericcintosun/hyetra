@@ -8,9 +8,8 @@
 // so LP loss stays at a constant rate while the rain forecast sharpens toward the
 // event date. Everything in this file runs client side for live quotes.
 //
-// TODO: once @pm-amm/sdk is installed and its signatures are verified, replace
-// quoteBuyYes / costToCover with the SDK math export and swap the three mocked
-// adapters at the bottom for the real program calls. Keep the function names.
+// Later: compare quoteBuyYes / costToCover with `@pm-amm/sdk/math` (the only SDK
+// entry a browser file may import) and switch if they match.
 
 const SQRT2 = Math.SQRT2;
 const INV_SQRT_2PI = 1 / Math.sqrt(2 * Math.PI);
@@ -129,37 +128,65 @@ export function costToCover(p: number, L: number, lossUsdc: number): BuyQuote {
   return quoteBuyYes(p, L, hi);
 }
 
+/**
+ * USDC a single swap needs to move a pool at price `from` to price `to`, and which side
+ * to buy. Used by the swap-pulled fallback: a standard 50% market is pulled to the
+ * forecast with its first swap. Buying NO to reach p mirrors buying YES to reach 1 - p.
+ */
+export function costToMovePrice(from: number, to: number, L: number): { side: "yes" | "no"; usdcIn: number } {
+  const side = to >= from ? "yes" : "no";
+  const a = side === "yes" ? from : 1 - from;
+  const b = side === "yes" ? to : 1 - to;
+  if (b <= a) return { side, usdcIn: 0 };
+  let lo = 0;
+  let hi = L;
+  while (quoteBuyYes(a, L, hi).priceAfter < b && hi < L * 1e6) hi *= 2;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (quoteBuyYes(a, L, mid).priceAfter < b) lo = mid;
+    else hi = mid;
+  }
+  return { side, usdcIn: hi };
+}
+
 /* ------------------------------------------------------------------------- */
 /* Market adapters. Mocked until the pm-AMM SDK and a wallet are wired.        */
 /* ------------------------------------------------------------------------- */
 
-// The input and result types live in lib/types.ts; re-exported so older imports keep working.
-import type { AdapterResult, OpenMarketInput } from "@/lib/types";
-export type { AdapterResult, OpenMarketInput } from "@/lib/types";
+// These mocks back fakeAdapter only. The real pm-AMM open and buy live in
+// lib/adapter-real.ts (server only); claim stays on this mock in Phase 2.
+import type { AdapterResult, OpenMarketInput, OpenMarketResult } from "@/lib/types";
+export type { AdapterResult, OpenMarketInput, OpenMarketResult } from "@/lib/types";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function openForecastSeededMarket(input: OpenMarketInput): Promise<AdapterResult & { marketAddress: string | null }> {
-  // TODO: swap mock for @pm-amm/sdk custom seed market creation, signed by the
-  // connected Phantom or Solflare wallet and sent through the Helius RPC in lib/solana.ts.
+export async function openForecastSeededMarket(input: OpenMarketInput): Promise<OpenMarketResult> {
   await pause(650);
   return {
     simulated: true,
+    source: "sample",
     signature: null,
+    explorerUrl: null,
     marketAddress: null,
-    note: `Simulated: a custom seed market at ${(input.seedPrice * 100).toFixed(0)}% for ${input.venue} on ${input.date}.`,
+    marketExplorerUrl: null,
+    seedMode: null,
+    seed: input.seed,
+    note: `Simulated: a custom seed market at ${(input.seed.seedPrice * 100).toFixed(0)}% for ${input.placeName} on ${input.date}.`,
   };
 }
 
 export async function buyYes(marketAddress: string | null, usdcIn: number): Promise<AdapterResult> {
-  // TODO: swap mock for the pm-AMM swap helper (create YES and NO token accounts
-  // first to avoid errors 6007 and 3012), with a slippage bound from quoteBuyYes.
   await pause(450);
-  return { simulated: true, signature: null, note: `Simulated buy of ${usdcIn.toFixed(2)} USDC of YES${marketAddress ? ` on ${marketAddress}` : ""}.` };
+  return {
+    simulated: true,
+    source: "sample",
+    signature: null,
+    explorerUrl: null,
+    note: `Simulated buy of ${usdcIn.toFixed(2)} USDC of YES${marketAddress ? ` on ${marketAddress}` : ""}.`,
+  };
 }
 
 export async function claimWinnings(marketAddress: string | null): Promise<AdapterResult> {
-  // TODO: swap mock for the pm-AMM claimWinnings call; refresh the USDC balance afterwards.
   await pause(450);
-  return { simulated: true, signature: null, note: `Simulated claim${marketAddress ? ` on ${marketAddress}` : ""}.` };
+  return { simulated: true, source: "sample", signature: null, explorerUrl: null, note: `Simulated claim${marketAddress ? ` on ${marketAddress}` : ""}.` };
 }

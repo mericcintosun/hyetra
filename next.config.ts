@@ -15,6 +15,10 @@ const brandFiles = fs.existsSync(brandDir)
 
 const nextConfig: NextConfig = {
   env: { NEXT_PUBLIC_BRAND_FILES: brandFiles.join(",") },
+  // Server-only Solana packages load from node_modules at runtime instead of being bundled,
+  // which keeps one @solana/web3.js copy and avoids bundling Node-only code paths.
+  // web3.js and spl-token are listed too, so the app and the SDK share the same runtime module.
+  serverExternalPackages: ["@pm-amm/sdk", "@anchor-lang/core", "@solana/web3.js", "@solana/spl-token"],
 };
 
 export default nextConfig;

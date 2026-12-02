@@ -56,8 +56,17 @@ export async function fetchEnsembleDay(lat: number, lon: number, date: string, s
 
   const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`Ensemble request failed (${res.status})`);
-  const json = (await res.json()) as { hourly?: Record<string, Array<number | null> | string[]> };
-  const hourly = json.hourly;
+  const day: EnsembleDay = { totals: ensembleTotals(await res.json(), date), model: ENSEMBLE_MODEL, url };
+  ensembleCache.set(key, day);
+  return day;
+}
+
+/**
+ * Pure parser shared by the browser fetch above and the server core: one daily
+ * total per member for `date`. Throws a plain Error with a visitor-safe message.
+ */
+export function ensembleTotals(json: unknown, date: string): number[] {
+  const hourly = (json as { hourly?: Record<string, Array<number | null> | string[]> } | null)?.hourly;
   if (!hourly || !Array.isArray(hourly.time)) throw new Error("Ensemble response had no hourly data");
 
   const times = hourly.time as string[];
@@ -72,11 +81,10 @@ export async function fetchEnsembleDay(lat: number, lon: number, date: string, s
     return Math.round(sum * 10) / 10;
   });
   if (totals.length === 0) throw new Error("Ensemble response had no precipitation members");
-
-  const day: EnsembleDay = { totals, model: ENSEMBLE_MODEL, url };
-  ensembleCache.set(key, day);
-  return day;
+  return totals;
 }
+
+export const ENSEMBLE_MODEL_NAME = ENSEMBLE_MODEL;
 
 export function membersAbove(totals: number[], thresholdMm: number): number {
   return totals.filter((t) => t > thresholdMm).length;

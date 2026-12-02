@@ -1,5 +1,6 @@
 // Shared types for Hyetra. Pages, components, the adapter seam and the API routes
 // all import from here, so the shape of a market lives in exactly one place.
+import type { ApiError } from "@/lib/errors";
 
 export type MarketStatus = "open" | "resolved-yes" | "resolved-no";
 
@@ -45,27 +46,66 @@ export interface VenueShortcut {
   lon: number;
 }
 
-export interface OpenMarketInput {
-  venue: string;
+/** Where a result came from: seed fixtures and mocks, or a real Solana devnet transaction. */
+export type ResultSource = "sample" | "devnet";
+
+/** How the opening price was set: a custom seed market, or a standard market pulled to the forecast by the first swap. */
+export type SeedMode = "custom" | "swap-pulled";
+
+/** The body of POST /api/markets/open, as validated by OpenMarketSchema in lib/schemas.ts. */
+export interface OpenMarketRequest {
+  placeName: string;
   lat: number;
   lon: number;
+  /** Local event date, YYYY-MM-DD. */
   date: string;
   thresholdMm: number;
-  /** Ensemble share above threshold, becomes the custom seed price. */
+  lossUsdc: number;
+}
+
+/** The ensemble count the server made for the request, which sets the opening price. */
+export interface ForecastSeed {
+  members: number;
+  above: number;
+  /** Raw share above the threshold, 0..1. */
+  share: number;
+  /** The share clamped to the seed price range. */
   seedPrice: number;
+  model: string;
+  url: string;
+}
+
+/** What an adapter receives: the validated request plus the server side forecast count. */
+export interface OpenMarketInput extends OpenMarketRequest {
+  seed: ForecastSeed;
   L0: number;
 }
 
 export interface AdapterResult {
   /** True while the action runs through a mock instead of a real transaction. */
   simulated: boolean;
+  source: ResultSource;
   signature: string | null;
+  /** Explorer link for the signature, null when nothing was sent. */
+  explorerUrl: string | null;
   note: string;
 }
 
-export type OpenMarketResult = AdapterResult & { marketAddress: string | null };
+export interface OpenMarketResult extends AdapterResult {
+  marketAddress: string | null;
+  /** Explorer link for the market account, null when there is no address. */
+  marketExplorerUrl: string | null;
+  seedMode: SeedMode | null;
+  seed: ForecastSeed;
+}
 
-/** Shared envelope for every route under app/api. */
-export type ApiResponse<T> =
-  | { ok: true; data: T; mode: "fake" | "real" }
-  | { ok: false; error: { code: string; message: string } };
+/** Success envelope for every route under app/api. Failures are an ApiError ({ error, hint }) from lib/errors.ts. */
+export interface ApiSuccess<T> {
+  ok: true;
+  data: T;
+  mode: "fake" | "real";
+  /** Set when ADAPTER_MODE asked for real but the app fell back to fake. */
+  adapterNote: string | null;
+}
+
+export type ApiResponse<T> = ApiSuccess<T> | ApiError;
