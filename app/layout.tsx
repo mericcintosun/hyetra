@@ -60,7 +60,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </HyetraWalletProvider>
         <footer className="mt-32 border-t border-border">
           <div className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center md:justify-between">
-            <p className="text-sm text-muted-foreground">Hyetra runs on Solana devnet with Open-Meteo forecasts; settlement is seed data in this build, and it is not insurance.</p>
+            <p className="text-sm text-muted-foreground">Hyetra runs on Solana devnet with Open-Meteo forecasts. It is a market, not insurance.</p>
             <nav aria-label="Footer">
               <ul className="flex flex-wrap gap-x-6 text-sm font-semibold">
                 <li>

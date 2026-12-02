@@ -173,7 +173,7 @@ export default async function Home() {
               <h2 className="text-4xl leading-tight sm:text-5xl">Settled by the rain that fell.</h2>
               <p className="mt-6 text-lg leading-relaxed">
                 Every YES token on the {lastSettled.event.toLowerCase()} market redeemed for 1 USDC, and {lastSettled.organizer} got their{" "}
-                {lastSettled.organizerLossUsdc} USDC back. Seed record: the rainfall is read live from Open-Meteo, the outcome is fixture data until the resolver ships.
+                {lastSettled.organizerLossUsdc} USDC back. The rainfall is read live from Open-Meteo; this outcome is a sample record until the on-chain resolver ships.
               </p>
               <Button asChild variant="outline" className="mt-8">
                 <Link href={`/result/${lastSettled.id}`}>See the settlement proof</Link>
