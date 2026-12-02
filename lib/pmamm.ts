@@ -133,22 +133,9 @@ export function costToCover(p: number, L: number, lossUsdc: number): BuyQuote {
 /* Market adapters. Mocked until the pm-AMM SDK and a wallet are wired.        */
 /* ------------------------------------------------------------------------- */
 
-export interface OpenMarketInput {
-  venue: string;
-  lat: number;
-  lon: number;
-  date: string;
-  thresholdMm: number;
-  /** Ensemble share above threshold, becomes the custom seed price. */
-  seedPrice: number;
-  L0: number;
-}
-
-export interface AdapterResult {
-  simulated: boolean;
-  signature: string | null;
-  note: string;
-}
+// The input and result types live in lib/types.ts; re-exported so older imports keep working.
+import type { AdapterResult, OpenMarketInput } from "@/lib/types";
+export type { AdapterResult, OpenMarketInput } from "@/lib/types";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
