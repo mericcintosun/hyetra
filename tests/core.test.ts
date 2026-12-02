@@ -6,7 +6,11 @@ import { fail, statusFor, toApiError, CoreError, ERROR_CODES } from "@/lib/error
 import { ensembleShare, SEED_PRICE_MAX, SEED_PRICE_MIN, seedPrice, toRawUsdc } from "@/lib/market-math";
 import { costToCover, costToMovePrice, normCdf, normInv, poolAtPrice, quoteBuyYes } from "@/lib/pmamm";
 import { withIdempotency } from "@/lib/idempotency";
-import { BuySchema, ClaimSchema, MarketIdSchema, OpenMarketSchema } from "@/lib/schemas";
+import { BuyResultSchema, BuySchema, ClaimSchema, MarketIdSchema, OpenMarketSchema } from "@/lib/schemas";
+import { feeFromQuery, getPriorityFeeEstimate, parsePriorityFee, priorityFeeCacheKey, priorityFeeLine } from "@/lib/helius";
+import { boardRow, GAP_ALERT, gapBadge } from "@/lib/data";
+import { isHedgeRoute, isStep } from "@/lib/flow";
+import type { RainMarket } from "@/lib/types";
 import { classifyTxError, deriveWalletState, networkOk, WALLET_STATES } from "@/lib/wallet-state";
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not within ${eps} of ${b}`);
@@ -241,4 +245,104 @@ test("errors: toApiError keeps CoreError hints and hides unknown messages", () =
   assert.deepEqual(toApiError(new CoreError("upstream_timeout", "Open-Meteo did not answer.")), { error: "upstream_timeout", hint: "Open-Meteo did not answer." });
   const hidden = toApiError(new Error("RPC 0x1771 secret detail"), "Generic.");
   assert.deepEqual(hidden, { error: "upstream_error", hint: "Generic." });
+});
+
+/* Helius priority fee (lib/helius.ts) ----------------------------------------- */
+
+test("helius: parsePriorityFee reads the estimate and rounds up", () => {
+  assert.equal(parsePriorityFee({ jsonrpc: "2.0", id: "1", result: { priorityFeeEstimate: 4199.2 } }), 4200);
+  assert.equal(parsePriorityFee({ result: { priorityFeeEstimate: 0 } }), 0);
+});
+
+test("helius: parsePriorityFee turns RPC errors and bad shapes into typed errors without the URL", () => {
+  assert.throws(() => parsePriorityFee({ error: { code: -32601, message: "Method not found" } }), (e: unknown) => e instanceof CoreError && e.code === "upstream_error" && !/http/i.test(e.hint));
+  assert.throws(() => parsePriorityFee({ result: { priorityFeeEstimate: "fast" } }), (e: unknown) => e instanceof CoreError && e.code === "parse_failure");
+  assert.throws(() => parsePriorityFee({}), (e: unknown) => e instanceof CoreError && e.code === "parse_failure");
+});
+
+test("helius: the result line names the fee with Helius and the fallback without it", () => {
+  assert.equal(priorityFeeLine(4200, "Helius devnet"), "Priority fee 4,200 microlamports (Helius)");
+  assert.equal(priorityFeeLine(null, "Helius devnet"), "Public devnet RPC, no priority fee estimate");
+  assert.equal(priorityFeeLine(4200, "public devnet"), "Public devnet RPC, no priority fee estimate");
+});
+
+test("helius: feeFromQuery accepts digits only and only with the helius label", () => {
+  assert.deepEqual(feeFromQuery("4200", "helius"), { fee: 4200, rpc: "Helius devnet" });
+  assert.deepEqual(feeFromQuery("4200", "public"), { fee: null, rpc: "public devnet" });
+  assert.deepEqual(feeFromQuery("-1", "helius"), { fee: null, rpc: "Helius devnet" });
+  assert.deepEqual(feeFromQuery("", ""), { fee: null, rpc: null });
+});
+
+test("helius: the cache key ignores account order", () => {
+  assert.equal(priorityFeeCacheKey(["b", "a"]), priorityFeeCacheKey(["a", "b"]));
+});
+
+// Skipped when the shell running the tests has HELIUS_RPC_URL set, because then the call would go to the network.
+test("helius: without HELIUS_RPC_URL the estimate is null and no request is made", { skip: Boolean(process.env.HELIUS_RPC_URL?.trim()) }, async () => {
+  assert.equal(await getPriorityFeeEstimate(["program", "market"]), null);
+});
+
+test("schemas: BuyResultSchema accepts the real and the fake buy result shapes", () => {
+  const real = { simulated: false, source: "devnet", signature: "5x", explorerUrl: "https://explorer.solana.com/tx/5x", note: "Bought.", priorityFeeMicroLamports: 4200, rpc: "Helius devnet" };
+  assert.equal(BuyResultSchema.safeParse(real).success, true);
+  assert.equal(BuyResultSchema.safeParse({ ...real, priorityFeeMicroLamports: null, rpc: "public devnet" }).success, true);
+  assert.equal(BuyResultSchema.safeParse({ simulated: true, source: "sample", signature: null, explorerUrl: null, note: "Simulated." }).success, true);
+  assert.equal(BuyResultSchema.safeParse({ ...real, rpc: "mainnet" }).success, false);
+  assert.equal(BuyResultSchema.safeParse({ ...real, priorityFeeMicroLamports: -5 }).success, false);
+});
+
+/* Model against market board (DEMO.md step 8) --------------------------------- */
+
+const boardMarket: RainMarket = {
+  id: "t",
+  event: "Test",
+  organizer: "Org",
+  venue: "Terrace",
+  city: "Göreme",
+  country: "Türkiye",
+  lat: 38.64,
+  lon: 34.83,
+  date: "2026-12-13",
+  thresholdMm: 5,
+  members: 51,
+  membersAbove: 19,
+  modelNow: 0.37,
+  marketPrice: 0.3,
+  liquidityL0: 160,
+  volumeUsdc: 0,
+  trades: 0,
+  organizerLossUsdc: 400,
+  status: "open",
+  openedAt: "2026-12-01T00:00:00Z",
+};
+
+test("board: gapBadge flags gaps of GAP_ALERT or more in both directions", () => {
+  assert.equal(gapBadge(GAP_ALERT), "Model says wetter");
+  assert.equal(gapBadge(-0.25), "Model says drier");
+  assert.equal(gapBadge(0.05), null);
+  assert.equal(gapBadge(Number.NaN), null);
+});
+
+test("board: a fresh recount replaces the seed modelNow and sets the badge", () => {
+  const r = boardRow(boardMarket, { share: 30 / 51, above: 30, members: 51 });
+  assert.equal(r.forecast, "ensemble");
+  near(r.modelNow, 30 / 51);
+  assert.equal(r.above, 30);
+  assert.equal(r.badge, "Model says wetter");
+});
+
+test("board: a failed recount keeps the seed forecast and labels it", () => {
+  const r = boardRow(boardMarket, null);
+  assert.equal(r.forecast, "seed");
+  assert.equal(r.modelNow, 0.37);
+  near(r.gap, 0.07);
+  assert.equal(r.badge, null);
+  assert.equal(r.onDevnet, false);
+});
+
+test("flow: board is a hedge route but not a flow step", () => {
+  assert.equal(isHedgeRoute("board"), true);
+  assert.equal(isStep("board"), false);
+  assert.equal(isHedgeRoute("cover"), true);
+  assert.equal(isHedgeRoute("nope"), false);
 });

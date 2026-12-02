@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { CopyValue } from "@/components/result-actions";
 import { EmptyState, ErrorState } from "@/components/state-blocks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,16 +11,17 @@ import { Input } from "@/components/ui/input";
 import { WalletStatus } from "@/components/wallet-status";
 import { ApiCallError, attemptKey, clearAttemptKey, postJson } from "@/lib/api";
 import type { ErrorCode } from "@/lib/errors";
-import { DEFAULT_L0, FLOW_STEPS, flowQuery, type FlowState, type StepSlug } from "@/lib/flow";
+import { BOARD_SLUG, DEFAULT_L0, FLOW_STEPS, flowQuery, type FlowState, type HedgeRouteSlug, type StepSlug } from "@/lib/flow";
 import { seedPrice } from "@/lib/market-math";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
-import type { AdapterResult, OpenMarketRequest, OpenMarketResult, VenueShortcut } from "@/lib/types";
+import type { BuyResult, OpenMarketRequest, OpenMarketResult, VenueShortcut } from "@/lib/types";
 import { phaseForError, type TxPhase } from "@/lib/wallet-state";
 import { fetchEnsembleDay, gridCellKm, membersAbove, searchPlaces, type EnsembleDay, type Place } from "@/lib/weather";
 import { cn } from "@/lib/utils";
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
 const usdc = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`;
+const shortAddr = (s: string) => (s.length > 12 ? `${s.slice(0, 4)}...${s.slice(-4)}` : s);
 
 function isoDay(offset: number): string {
   const d = new Date();
@@ -81,18 +83,20 @@ function useEnsemble(lat: number | null, lon: number | null, date: string, enabl
   return { ...state, retry };
 }
 
-function FlowProgress({ current, query }: { current: StepSlug; query: string }) {
+/** The persistent progress indicator: the four steps, then the market board as a separate stop. */
+export function FlowProgress({ current, query }: { current: HedgeRouteSlug; query: string }) {
   const idx = FLOW_STEPS.findIndex((s) => s.slug === current);
+  const qs = query ? `?${query}` : "";
   return (
-    <nav aria-label="Hedge progress">
+    <nav aria-label="Hedge progress" className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <ol className="flex flex-wrap gap-1">
         {FLOW_STEPS.map((s, i) => (
           <li key={s.slug}>
             <Link
-              href={`/hedge/${s.slug}?${query}`}
+              href={`/hedge/${s.slug}${qs}`}
               aria-current={s.slug === current ? "step" : undefined}
               className={cn(
-                "block px-4 py-2 text-sm font-semibold",
+                "flex min-h-11 items-center px-4 text-sm font-semibold",
                 s.slug === current ? "bg-primary text-primary-foreground" : i < idx ? "bg-foreground text-background" : "bg-surface text-muted-foreground hover:text-foreground"
               )}
             >
@@ -101,6 +105,16 @@ function FlowProgress({ current, query }: { current: StepSlug; query: string }) 
           </li>
         ))}
       </ol>
+      <Link
+        href={`/hedge/${BOARD_SLUG}`}
+        aria-current={current === BOARD_SLUG ? "page" : undefined}
+        className={cn(
+          "flex min-h-11 items-center px-4 text-sm font-semibold underline-offset-4",
+          current === BOARD_SLUG ? "bg-primary text-primary-foreground" : "text-foreground underline decoration-primary decoration-2"
+        )}
+      >
+        Market board
+      </Link>
     </nav>
   );
 }
@@ -127,11 +141,16 @@ export function HedgeFlow({
   initial,
   venueShortcuts,
   adapterMode,
+  programId,
+  programExplorerUrl,
 }: {
   step: StepSlug;
   initial: FlowState;
   venueShortcuts: VenueShortcut[];
   adapterMode: "fake" | "real";
+  /** pm-AMM program id from lib/config.ts, passed down by the server page. */
+  programId: string;
+  programExplorerUrl: string;
 }) {
   const router = useRouter();
   const [s, setS] = useState<FlowState>(initial);
@@ -153,6 +172,8 @@ export function HedgeFlow({
   const prev = FLOW_STEPS[idx - 1];
   const q = flowQuery(s);
   const signerLabel = adapterMode === "real" ? "Devnet demo signer" : "Sample data";
+  // Set after the open of this attempt succeeds, so a retry of the buy names the real market.
+  const [openedMarket, setOpenedMarket] = useState<string | null>(null);
 
   // The one fetching effect of the venue step: Open-Meteo geocoding, debounced.
   useEffect(() => {
@@ -219,10 +240,11 @@ export function HedgeFlow({
         };
         opened = (await postJson<OpenMarketResult>("/api/markets/open", body)).data;
         openedRef.current = { q: attempt, result: opened };
+        setOpenedMarket(opened.marketAddress);
       }
       setBusy("Buying YES cover");
       const bought = (
-        await postJson<AdapterResult>(`/api/markets/${encodeURIComponent(opened.marketAddress ?? "draft")}/buy`, {
+        await postJson<BuyResult>(`/api/markets/${encodeURIComponent(opened.marketAddress ?? "draft")}/buy`, {
           usdcIn: quote.usdcIn,
           idempotencyKey: attemptKey("buy", attempt),
         })
@@ -244,6 +266,9 @@ export function HedgeFlow({
       if (opened.signature) extra.set("openSig", opened.signature);
       if (bought.signature) extra.set("buySig", bought.signature);
       if (opened.seedMode) extra.set("seedMode", opened.seedMode);
+      // Helius priority fee line on the result page (lib/helius.ts reads these two back).
+      if (bought.rpc) extra.set("rpc", bought.rpc === "Helius devnet" ? "helius" : "public");
+      if (typeof bought.priorityFeeMicroLamports === "number") extra.set("fee", String(bought.priorityFeeMicroLamports));
       router.push(`/result/draft?${attempt}&${extra.toString()}`);
     } catch (e) {
       setBusy(null);
@@ -377,7 +402,29 @@ export function HedgeFlow({
             )}
           </div>
 
-          <div className="mt-10 flex flex-wrap items-center gap-4">
+          {!next && pricing?.quote && (
+            <p className="mt-10 max-w-[60ch] bg-surface p-4 text-sm leading-relaxed" data-testid="buy-plain-line">
+              {adapterMode === "real" ? (
+                <>
+                  This buys <strong>{usdc(pricing.quote.usdcIn)}</strong> of YES on{" "}
+                  {openedMarket ? (
+                    <>
+                      market <strong title={openedMarket}>{shortAddr(openedMarket)}</strong>
+                    </>
+                  ) : (
+                    "a new market opened at the forecast price"
+                  )}{" "}
+                  on Solana devnet, signed by the devnet demo signer. Your wallet is not asked to sign.
+                </>
+              ) : (
+                <>
+                  Simulated: this would buy <strong>{usdc(pricing.quote.usdcIn)}</strong> of YES on a new market. No funded devnet demo signer is configured, so no
+                  transaction is sent. Your wallet is not asked to sign.
+                </>
+              )}
+            </p>
+          )}
+          <div className={cn("flex flex-wrap items-center gap-4", !next && pricing?.quote ? "mt-4" : "mt-10")}>
             {prev && (
               <Button variant="outline" asChild>
                 <Link href={`/hedge/${prev.slug}?${q}`}>Back to {prev.label.toLowerCase()}</Link>
@@ -400,6 +447,7 @@ export function HedgeFlow({
                   ? "Devnet demo signer: one click opens a pm-AMM market on Solana devnet at the forecast price and buys YES. No wallet is asked; the server signs with a funded devnet key. Settlement stays on seed data."
                   : "Sample data: the market open and the buy run through the fake adapter because no funded devnet demo signer is configured. No transaction is sent."}
               </p>
+              <CopyValue className="mt-3 max-w-[60ch]" label="pm-AMM program" value={programId} href={programExplorerUrl} />
               <WalletStatus
                 className="mt-6 max-w-[60ch]"
                 txPhase={txPhase}
@@ -468,7 +516,7 @@ export function HedgeFlow({
                   <MemberBars totals={ens.day.totals} threshold={s.mm} />
                   <p className="mt-2 text-xs text-muted-foreground">
                     Each bar is one ensemble run, sorted by its day total. Dashed line: your threshold. Source:{" "}
-                    <a href={ens.day.url} target="_blank" rel="noreferrer" className="underline">Open-Meteo Ensemble API</a>.
+                    <a href={ens.day.url} target="_blank" rel="noopener noreferrer" className="underline">Open-Meteo Ensemble API</a>.
                   </p>
                 </div>
               )}

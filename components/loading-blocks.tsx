@@ -51,6 +51,21 @@ export function HedgeSkeleton() {
   );
 }
 
+/** `/hedge/board` while the market list and the ensemble recounts load (inside the page, under the progress nav). */
+export function BoardSkeleton() {
+  return (
+    <div role="status" aria-live="polite" className="mt-10">
+      <span className="sr-only">Counting the ensemble runs for every open market</span>
+      <Block className="h-6 w-full max-w-xl" />
+      <div className="mt-10 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+        <Block className="h-72" />
+        <Block className="h-72" />
+        <Block className="h-72" />
+      </div>
+    </div>
+  );
+}
+
 /** `/result/[id]` while the market, the observation and the balance load. */
 export function ResultSkeleton() {
   return (

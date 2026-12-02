@@ -57,5 +57,17 @@ export function isStep(slug: string): slug is StepSlug {
   return FLOW_STEPS.some((s) => s.slug === slug);
 }
 
+/**
+ * The model against market board (DEMO.md step 8) lives under the same route,
+ * /hedge/board, next to the four steps. It is not a step of the flow: it asks for
+ * nothing and starts the cover step for the venue a judge picks.
+ */
+export const BOARD_SLUG = "board" as const;
+export type HedgeRouteSlug = StepSlug | typeof BOARD_SLUG;
+
+export function isHedgeRoute(slug: string): slug is HedgeRouteSlug {
+  return slug === BOARD_SLUG || isStep(slug);
+}
+
 /** Pricing liquidity used for new markets: L_eff = L0 * sqrt(days left). */
 export const DEFAULT_L0 = 160;
