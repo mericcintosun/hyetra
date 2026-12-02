@@ -15,7 +15,8 @@ import { feeFromQuery, priorityFeeLine, rpcInUse } from "@/lib/helius";
 import { GAP_ALERT, modelGap } from "@/lib/data";
 import { flowQuery, parseFlow } from "@/lib/flow";
 import { costToCover, daysUntil, effectiveLiquidity } from "@/lib/pmamm";
-import { explorerTxUrl, explorerUrl, readMarketAccount, readUsdcBalance, rpcLabel, type MarketAccount } from "@/lib/solana";
+import { explorerTxUrl, explorerUrl, rpcLabel } from "@/lib/explorer";
+import type { MarketAccount } from "@/lib/solana";
 import type { RainMarket, ResultSource } from "@/lib/types";
 import { fetchObservedPrecip, type Observation } from "@/lib/weather";
 
@@ -181,19 +182,24 @@ async function MarketResult({ m }: { m: RainMarket }) {
   const gap = modelGap(m);
 
   let obs: Observation | null = null;
-  let obsError = "";
   if (settled) {
     try {
       obs = await fetchObservedPrecip(m.lat, m.lon, m.date);
     } catch (e) {
-      obsError = e instanceof Error ? e.message : "Observation request failed";
+      // Technical detail to the server log; the page keeps the stored total and says so calmly.
+      console.warn("[core] observation_read_failed", e instanceof Error ? e.message : "unknown");
+      obs = null;
     }
   }
+  // Chain reads load lib/solana.ts (web3.js, spl-token) lazily and only when there is
+  // something to read, so a seed market page never depends on those packages loading.
   let account: MarketAccount | null = null;
   if (m.marketAddress) {
     try {
+      const { readMarketAccount } = await import("@/lib/solana");
       account = await readMarketAccount(m.marketAddress);
-    } catch {
+    } catch (e) {
+      console.warn("[core] market_account_read_failed", e instanceof Error ? e.message : "unknown");
       account = null;
     }
   }
@@ -203,8 +209,14 @@ async function MarketResult({ m }: { m: RainMarket }) {
   const adapter = getAdapter();
   let liveBalance: number | null = null;
   if (m.status === "resolved-yes" && adapter.mode === "real") {
-    const owner = adapter.signerAddress();
-    liveBalance = owner ? await readUsdcBalance(owner) : null;
+    try {
+      const owner = await adapter.signerAddress();
+      const { readUsdcBalance } = await import("@/lib/solana");
+      liveBalance = owner ? await readUsdcBalance(owner) : null;
+    } catch (e) {
+      console.warn("[core] signer_balance_read_failed", e instanceof Error ? e.message : "unknown");
+      liveBalance = null;
+    }
   }
   const startBalance = liveBalance ?? 112.4;
   const balanceLabel = liveBalance !== null ? "Devnet demo signer balance" : "Sample data";
@@ -220,7 +232,7 @@ async function MarketResult({ m }: { m: RainMarket }) {
         <p className="mt-4 max-w-[68ch] text-sm font-semibold">
           {m.marketAddress
             ? sourceLine("devnet", getAdapter().mode, null)
-            : "Seed data: this market is a fixture record. Its price, trades and settlement are not read from chain."}
+            : "Sample market: its price, trades and settlement are an example record, not read from chain."}
         </p>
         <p className="mt-6 max-w-[68ch] text-lg leading-relaxed">
           {m.event} at {m.venue}, run by {m.organizer}. YES pays 1 USDC per token if more than {m.thresholdMm} mm falls on the grid cell that day. The market opened
@@ -270,9 +282,8 @@ async function MarketResult({ m }: { m: RainMarket }) {
             <h2 className="text-2xl sm:text-3xl">Settlement proof</h2>
             <p className="mt-4 max-w-[60ch] leading-relaxed">
               Observed total: <strong className="font-display text-2xl">{observed} mm</strong> against a {m.thresholdMm} mm line.{" "}
-              {obs ? "Read live from Open-Meteo just now." : `Stored at settlement (live read failed: ${obsError}).`} Seed data: the YES or NO outcome comes from
-              the fixture record, and no resolve transaction is sent in this build. The planned resolver reads this exact URL and calls resolveMarket with the
-              authority key.
+              {obs ? "Read live from Open-Meteo just now." : "The total stored at settlement, because Open-Meteo did not answer this time."} The YES or NO
+              outcome is a sample record until the resolver ships: it will read this exact URL and call resolveMarket with the authority key.
             </p>
             {obs && (
               <>
@@ -302,7 +313,7 @@ async function MarketResult({ m }: { m: RainMarket }) {
             ? `On chain via ${rpcLabel()}: the account holds ${account.dataBytes} bytes, owned by ${account.owner}.`
             : m.marketAddress
               ? `Could not read this market account through ${rpcLabel()} just now.`
-              : `Seed record. Open this market on devnet to give it an address; this page then reads it through ${rpcLabel()}.`}
+              : `A market opened on devnet gets an address, and its page reads the account through ${rpcLabel()}.`}
         </p>
         {m.marketAddress && <CopyValue label="Market" value={m.marketAddress} href={explorerUrl(m.marketAddress)} />}
         <ProgramIdLine />

@@ -511,7 +511,7 @@ export const realAdapter: MarketAdapter = {
     };
   },
 
-  signerAddress() {
+  async signerAddress() {
     try {
       return demoSigner().publicKey.toBase58();
     } catch {

@@ -3,12 +3,13 @@
 // All values come from lib/config.ts; this file never reads process.env.
 import { getAccount, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Connection, PublicKey, type ConnectionConfig } from "@solana/web3.js";
-import { EXPLORER_CLUSTER, MUSDC_DECIMALS, MUSDC_MINT, PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, RPC_LABEL, SERVER_RPC_URL } from "@/lib/config";
+import { MUSDC_DECIMALS, MUSDC_MINT, PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, SERVER_RPC_URL } from "@/lib/config";
+import { rpcLabel } from "@/lib/explorer";
 import { boundedFetch } from "@/lib/net";
 
-export function rpcLabel(): "Helius devnet" | "public devnet" {
-  return RPC_LABEL;
-}
+// Pages import the link helpers from lib/explorer.ts directly and load this file only
+// through a dynamic import, so a page render never depends on web3.js loading.
+export { explorerTxUrl, explorerUrl, rpcLabel } from "@/lib/explorer";
 
 let shared: Connection | null = null;
 
@@ -73,14 +74,4 @@ export async function readUsdcBalance(owner: string): Promise<number | null> {
   } catch {
     return null;
   }
-}
-
-const clusterQuery = () => (EXPLORER_CLUSTER === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(EXPLORER_CLUSTER)}`);
-
-export function explorerUrl(address: string): string {
-  return `https://explorer.solana.com/address/${address}${clusterQuery()}`;
-}
-
-export function explorerTxUrl(signature: string): string {
-  return `https://explorer.solana.com/tx/${signature}${clusterQuery()}`;
 }

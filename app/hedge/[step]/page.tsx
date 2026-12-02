@@ -10,7 +10,7 @@ import { PMAMM_PROGRAM_ID } from "@/lib/config";
 import { boardRow, GAP_ALERT, shortcutsFrom, type BoardRow } from "@/lib/data";
 import { BOARD_SLUG, FLOW_STEPS, isHedgeRoute, parseFlow } from "@/lib/flow";
 import { fetchForecastSeed } from "@/lib/forecast-seed";
-import { explorerUrl } from "@/lib/solana";
+import { explorerUrl } from "@/lib/explorer";
 
 type Params = Promise<{ step: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -80,7 +80,13 @@ export default async function HedgeStepPage({ params, searchParams }: { params: 
   const initial = parseFlow(sp);
   // Seed venues become one tap shortcuts; the first five markets, read through the adapter seam.
   const adapter = getAdapter();
-  const venueShortcuts = shortcutsFrom(await adapter.listMarkets());
+  let venueShortcuts: ReturnType<typeof shortcutsFrom> = [];
+  try {
+    venueShortcuts = shortcutsFrom(await adapter.listMarkets());
+  } catch (e) {
+    // Shortcuts are a convenience: the place search still works without them.
+    console.warn("[core] venue_shortcuts_failed", e instanceof Error ? e.message : "unknown");
+  }
   // Keyed by step and query so browser back and forward restore exactly what the URL holds.
   // Only derived strings reach the client component, never config or the adapter.
   return (

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/state-blocks";
 import { PMAMM_PROGRAM_ID, REGISTRY_PROGRAM_ID, SOURCE_URL } from "@/lib/config";
-import { explorerUrl, getChainPulse, type ChainPulse } from "@/lib/solana";
+import { explorerUrl } from "@/lib/explorer";
+import type { ChainPulse } from "@/lib/solana";
 
 export const metadata: Metadata = { title: "Method: how Hyetra prices and settles rain" };
 export const revalidate = 60;
@@ -25,7 +26,7 @@ const pieces = [
   {
     title: "Solana",
     line: "A market per venue per day only works when opening one costs a fraction of a cent.",
-    body: "A 5 USDC hedge cannot carry a 3 USDC fee. Opens and trades run on devnet today. Settlement still reads seed data in this build; the resolver that settles on chain is the next piece.",
+    body: "A 5 USDC hedge cannot carry a 3 USDC fee. Opens and trades run on devnet today; the resolver that settles on chain is the next piece.",
   },
   {
     title: "Helius RPC",
@@ -37,8 +38,11 @@ const pieces = [
 export default async function AboutPage() {
   let pulse: ChainPulse | null = null;
   try {
+    // Loaded lazily so the page renders even if web3.js cannot load in the function.
+    const { getChainPulse } = await import("@/lib/solana");
     pulse = await getChainPulse();
-  } catch {
+  } catch (e) {
+    console.warn("[core] chain_pulse_failed", e instanceof Error ? e.message : "unknown");
     pulse = null;
   }
 
@@ -90,11 +94,11 @@ export default async function AboutPage() {
         </div>
         <div className="lg:w-1/2">
           <h2 className="text-3xl leading-tight sm:text-4xl">What we trust, out loud</h2>
-          <p className="mt-6 leading-relaxed">Settlement is trust based and keyed to one authority, and this build shows seed outcomes.</p>
+          <p className="mt-6 leading-relaxed">Settlement is trust based and keyed to one authority. Until the resolver ships, settled outcomes are sample records.</p>
           <details className="hyetra-fold mt-4 leading-relaxed">
             <summary>The trust list and the services this app calls</summary>
             <ul className="mt-4 list-disc space-y-3 pl-5 text-muted-foreground">
-              <li>Settlement is trust based: pm-AMM resolution is set by a central authority, with no oracle. The planned resolver reads Open-Meteo and calls resolveMarket with that key; in this build the outcome is seed data, and every settlement page links the raw response.</li>
+              <li>Settlement is trust based: pm-AMM resolution is set by a central authority, with no oracle. The planned resolver reads Open-Meteo and calls resolveMarket with that key; every settlement page links the raw Open-Meteo response.</li>
               <li>The ensemble cell is about 25 km across. Price and settlement read the same cell, so the basis risk is visible, not hidden.</li>
               <li>Hyetra is a market, not an insurance policy. Someone has to take the NO side.</li>
               <li>Open-Meteo: geocoding, the ensemble forecast and the observed rainfall (browser and server, keyless).</li>

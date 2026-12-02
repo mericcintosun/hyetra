@@ -21,7 +21,7 @@ export interface MarketAdapter {
   buy(marketId: string | null, usdcIn: number): Promise<BuyResult>;
   claim(marketId: string | null): Promise<AdapterResult>;
   /** Public address of the signer that runs the actions, null when nothing signs (fake mode). Never the key. */
-  signerAddress(): string | null;
+  signerAddress(): Promise<string | null>;
 }
 
 /** Seed data plus the three mocked actions in lib/pmamm.ts. Every result says simulated, source "sample". */
@@ -42,7 +42,7 @@ export const fakeAdapter: MarketAdapter = {
   claim(marketId) {
     return claimWinnings(marketId);
   },
-  signerAddress() {
+  async signerAddress() {
     return null;
   },
 };
