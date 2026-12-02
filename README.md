@@ -25,14 +25,14 @@ After the day ends, a resolver reads the observed daily total from Open-Meteo an
 
 - **pm-AMM by PREDICT (core).** Each venue and date is one binary pm-AMM market, opened as a custom seed market at the ensemble probability. We chose the dynamic pm-AMM on purpose: its liquidity shrinks as `L0 * sqrt(T - t)`. That matches a rain forecast for a fixed day, which sharpens as the day gets closer. With LMSR or constant product, LPs lose most of their money in the last days. With the pm-AMM, expected LP loss stays uniform. Quotes are computed client side with the same invariant (`lib/pmamm.ts`).
 - **Solana.** One market per venue per day only works if opening it costs a fraction of a cent. A 5 USDC hedge cannot carry a 3 USDC fee. Markets, trades, settlement and claims run on chain. A small Anchor program (`contracts/`) records each market's grid cell, date, threshold, seed probability, observed rainfall and a hash of the Open-Meteo response.
-- **Helius.** Every read goes through `NEXT_PUBLIC_HELIUS_RPC_URL` when it is set (`lib/solana.ts`). The public devnet endpoint returns 429s on market lists, and a demo can't afford that.
+- **Helius.** Every server read and every demo signer transaction goes through `HELIUS_RPC_URL` when it is set (`lib/config.ts`, used by `lib/solana.ts`). The key stays on the server. The public devnet endpoint returns 429s on market lists, and a demo can't afford that.
 - **Open-Meteo** (keyless): Geocoding, Ensemble and Forecast/Archive APIs, called for real from the browser and the server.
 
 ## Tech stack
 
-Next.js 15 (App Router), TypeScript, Tailwind CSS v4, shadcn-style primitives, React Three Fiber (the rain gauge on the home page), `@solana/web3.js`, Anchor 0.30, Open-Meteo APIs, Vercel.
+Next.js 15 (App Router), React 19, TypeScript 5 (strict), Tailwind CSS 4, shadcn-style primitives, three 0.187 with React Three Fiber 9 and drei 10 (the rain gauge on the home page), `@solana/web3.js` 1.98, `@solana/spl-token` 0.4, `@pm-amm/sdk` and `@anchor-lang/core` (server only), zod 4, tsx 4 for tests, Open-Meteo APIs, Vercel. The settlement registry in `contracts/` is an Anchor program.
 
-Open source components used: Next.js, React, Tailwind CSS, three.js, React Three Fiber and drei, Radix Slot, class-variance-authority, lucide-react, @solana/web3.js, Anchor.
+Open source components used: Next.js, React, Tailwind CSS, three.js, React Three Fiber and drei, Radix Slot, class-variance-authority, clsx, tailwind-merge, lucide-react, @solana/web3.js, @solana/spl-token, @pm-amm/sdk, Anchor (@anchor-lang/core), zod, tsx.
 
 ## Quickstart
 
@@ -40,13 +40,18 @@ Open source components used: Next.js, React, Tailwind CSS, three.js, React Three
 npm install
 cp .env.example .env.local   # optional: every variable has a working fallback
 npm run dev                  # http://localhost:3000
+npm test                     # core math, seed price, schema and error tests (node:test through tsx, no network)
+npm run proof                # live checks; rewrites the PROOF blocks below; always exits 0
 ```
 
 | Variable | What it does |
 | --- | --- |
-| `NEXT_PUBLIC_HELIUS_RPC_URL` | Helius devnet RPC. Without it, the public devnet endpoint is used. |
-| `NEXT_PUBLIC_PMAMM_PROGRAM_ID` | pm-AMM program id, so `/about` checks that the program is live. |
+| `HELIUS_RPC_URL` | Server-only Helius devnet RPC. Without it, the public devnet endpoint is used. |
+| `DEMO_SIGNER_SECRET_KEY` | Server-only devnet keypair (JSON byte array) that signs market opens and buys. Without it the app shows sample data. |
+| `ADAPTER_MODE` | `real` turns on the pm-AMM adapter when the demo signer is set; anything else keeps the fake adapter. |
+| `NEXT_PUBLIC_PMAMM_PROGRAM_ID` | pm-AMM program id. Empty uses the kit id `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`. |
 | `NEXT_PUBLIC_PROGRAM_ID` | Hyetra settlement registry, deployed from `contracts/`. |
+| `FAUCET_URL`, `EXPLORER_CLUSTER` | Optional. pm-AMM mUSDC faucet and explorer cluster; both default to devnet values. |
 
 Contract: see `contracts/README.md` (`anchor keys sync && anchor build && anchor deploy --provider.cluster devnet`).
 
@@ -54,15 +59,39 @@ Contract: see `contracts/README.md` (`anchor keys sync && anchor build && anchor
 
 > Live demo: https://hyetra.vercel.app
 
+## Proof
+
+Written by `npm run proof` from real calls. Each block says when it ran, or why it did not.
+
+**Ensemble** (Open-Meteo, Göreme, three days out, 5 mm line)
+
+<!-- PROOF:BEGIN ensemble -->
+Run 2026-12-02T09:42:47Z. Open-Meteo Ensemble (ecmwf_ifs025) for Göreme, Nevşehir, Türkiye (38.643, 34.829) on 2026-12-05: 51 members, 0 above 5 mm, share 0%, seed price 2.0%. Latency 301 ms.
+<!-- PROOF:END ensemble -->
+
+**Devnet** (slot and pm-AMM program check)
+
+<!-- PROOF:BEGIN devnet -->
+Run 2026-12-02T09:42:48Z. Through public devnet: slot 528623260. pm-AMM program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y is executable. Latency 230 ms.
+<!-- PROOF:END devnet -->
+
+**Market** (one real pm-AMM open and a 5 USDC YES buy, signed by the devnet demo signer)
+
+<!-- PROOF:BEGIN market -->
+Not run in this build: DEMO_SIGNER_SECRET_KEY is not configured.
+<!-- PROOF:END market -->
+
 ## Status, honestly
 
-- Real today: venue search, the 51 run ensemble, the probability, the pm-AMM quote math, the observed rainfall proof, and devnet reads.
-- Simulated today: opening the market, the YES buy and the claim. They go through three adapter functions in `lib/pmamm.ts` and the UI labels them as simulated. Wiring the pm-AMM SDK and a wallet replaces those three functions.
-- Settlement is trust based. A resolver holding the market authority key reads Open-Meteo. Every settlement links its raw response.
+- Real now: venue search, the 51 run ensemble, the probability, the pm-AMM quote math, the observed rainfall read, and devnet reads.
+- Real now when `ADAPTER_MODE=real` and the demo signer is funded: **opening the market and buying YES** on Solana devnet through `@pm-amm/sdk` (`lib/adapter-real.ts`). The server counts the ensemble again, opens the market at that share (19 of 51 runs over 5 mm opens at 37%), and the result page shows the market address, both signatures and explorer links. The signer is a server-held devnet key labelled "Devnet demo signer"; visitors need no wallet yet.
+- Simulated now: **resolve and claim**. Settled markets read their outcome from seed data, and the claim runs through the fake adapter. The UI labels both as simulated or seed data.
+- Without a funded demo signer the whole flow runs on the fake adapter and every page says it is showing sample data.
+- Settlement is trust based. A resolver holding the market authority key will read Open-Meteo. Every settlement links its raw response.
 
 ## What we would build next
 
-- Wallet connect and the pm-AMM SDK for real market creation, swaps and claims on devnet, then a few small markets on mainnet.
+- Wallet connect, so the organizer signs the open and the buy, then real resolve and claim on devnet, then a few small markets on mainnet.
 - A resolver that runs in GitHub Actions and writes the observation hash to the registry program.
 - An LP view showing fee income per market and how L_eff changes as each market gets closer to its date.
 - Alerts when the forecast moves away from the market price, for traders who take the other side.
