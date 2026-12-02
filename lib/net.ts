@@ -29,7 +29,9 @@ async function attempt(url: string, init: RequestInit | undefined, label: string
 function retryable(e: unknown): boolean {
   if (!(e instanceof CoreError)) return true;
   if (e.code === "upstream_timeout") return true;
-  return e.code === "upstream_error" && !/HTTP 4\d\d/.test(e.hint);
+  // 5xx, network failures and 429 (the public devnet RPC rate-limits) are worth one retry;
+  // any other 4xx means the request itself is wrong and would fail again.
+  return e.code === "upstream_error" && (/HTTP 429/.test(e.hint) || !/HTTP 4\d\d/.test(e.hint));
 }
 
 /**
@@ -43,6 +45,8 @@ export async function fetchJson(url: string, init?: RequestInit, label = "The up
   } catch (first) {
     if (HTTP_RETRIES < 1 || !retryable(first)) throw asCore(first, label);
     try {
+      // Short backoff so a rate-limited endpoint has a moment before the single retry.
+      await new Promise((r) => setTimeout(r, 400));
       return await attempt(url, init, label);
     } catch (second) {
       throw asCore(second, label);
